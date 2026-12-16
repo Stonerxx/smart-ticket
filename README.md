@@ -1,0 +1,146 @@
+# SmartTicket
+
+**AI 辅助的智能工单/审批协同平台（精简版）**
+
+CST3492 Java Enterprise Application Development · 2026–2027 学年第一学期 · Assignment B（Final Project）
+
+## 项目简介
+
+SmartTicket 面向企业内部的轻量申请场景：员工提交工单，系统通过 AI 完成分类、摘要、处理建议和风险提示，管理员结合 AI 结果进行人工审批；工单状态变化后，通过 CDI 异步事件写入审计日志和站内通知。
+
+项目采用单 WAR 部署的三层 Web 架构：同源浏览器单页应用、Jakarta EE 服务端和关系型数据库。MVP 不拆微服务，优先保证核心流程闭环、可测试、可演示。
+
+```text
+浏览器 SPA（原生 HTML / CSS / ES Modules）
+        │ 同源 REST + Session
+        ▼
+WildFly 31 · smart-ticket.war
+  JAX-RS → CDI Service → JPA
+                ├─ AI 适配层 → OpenAI 兼容 LLM（失败时可降级）
+                └─ CDI 异步事件 → 审计日志 / 站内通知
+        │
+        ▼
+PostgreSQL（本地开发/测试可使用 H2）
+```
+
+## 一周 MVP 范围
+
+本期要做：
+
+- 员工和管理员两类角色使用演示账号登录。
+- 员工提交工单（标题、描述），查看自己的工单列表、详情和 AI 评估结果。
+- 工单提交时同步生成分类、优先级、风险等级、摘要和处理建议；真实 LLM 不可用时自动降级，不阻塞主流程。
+- 管理员查看待审批工单，执行通过或驳回并填写审批意见；只有 `PENDING_APPROVAL` 状态可以审批。
+- 审批动作通过 CDI 异步事件写入审计日志，并生成站内通知。
+- REST API 文档、自动化测试、Docker Compose 环境以及 AI4SE 使用记录。
+
+本期不做：多级审批、附件上传、撤回/重提、组织架构同步、邮件/短信、微服务拆分、JTA 分布式事务、JMS、复杂可观测性。范围变更需要先更新本文档和 [架构基线](docs/architecture.md)。
+
+状态流转：
+
+```text
+SUBMITTED
+    │ AI 评估完成（真实模型、mock 或降级结果）
+    ▼
+PENDING_APPROVAL ──APPROVE──▶ APPROVED
+    └─────────────REJECT───▶ REJECTED
+```
+
+AI 调用超时、未配置密钥或返回内容非法时，系统使用可预测的规则结果继续流转，并在工单中记录 `aiMode = FALLBACK`。AI 结果仅作辅助，最终决定必须由管理员人工完成。
+
+## 工程亮点
+
+课程要求从给定的工程亮点中至少选择三项。本项目基线选择以下四项，另将 CI/CD 作为冲刺项：
+
+| 类别 | 本项目做法 | 验收证据 | 负责人 |
+| --- | --- | --- | --- |
+| 实践 SE4AI（LLM 集成） | Provider 适配层、结构化输出校验、超时与降级、真实调用与 mock 均可配置；全过程记录 AI 使用与人工决策 | 真实 LLM 调用记录，降级/异常单元测试，AI 使用记录完整 | 雷凯 |
+| API 文档 | 维护 OpenAPI 3 文档，静态 Swagger UI 可直接浏览并试调 MVP 接口 | Swagger UI 可访问，接口、请求/响应示例与实现一致 | 孙铭坤 |
+| 全面软件测试 | JUnit 5 + Mockito 单元测试，REST Assured API 集成测试，覆盖状态流转、权限、校验、AI 降级和异常路径 | `mvn test` / `mvn verify` 通过，测试报告和关键用例可演示 | 雷凯统筹，全员补齐本模块测试 |
+| 容器化 | Dockerfile 打包应用，Docker Compose 启动应用和 PostgreSQL，使用命名卷、健康检查与环境变量 | 干净环境下 `docker compose up --build` 能完成演示流程 | 庞乐鸣 |
+| CI/CD（冲刺项） | 在代码托管平台配置自动构建、测试和产物留存；时间允许时再增加镜像构建 | 每次提交/PR 自动运行并可见结果 | 庞乐鸣 |
+
+前四项是达标承诺；CI/CD 是加分冲刺，不挤压核心功能。若进度紧张，先保证前四项和演示链路。
+
+## 技术基线
+
+| 领域 | 基线 |
+| --- | --- |
+| 语言与构建 | Java 17，Maven WAR 项目，单个可部署 `smart-ticket.war` |
+| 平台与运行时 | Jakarta EE 10，WildFly 31.0.1.Final |
+| 服务端技术 | JAX-RS、CDI、JPA、Bean Validation |
+| 客户端 | 同源轻量 SPA，原生 HTML/CSS/ES Modules，MVP 不引入前端构建链 |
+| 数据存储 | 本地开发/测试使用 H2，最终环境使用 PostgreSQL 16 |
+| AI | OpenAI 兼容 HTTP 接口，适配层隔离 Provider；支持 mock 和确定性降级 |
+| 异步处理 | CDI `Event.fireAsync` + `@ObservesAsync`，MVP 不引入 JMS |
+| 身份认证 | 基于 `HttpSession` 的同源会话登录，密码哈希保存，角色校验由服务端执行 |
+| API 文档 | OpenAPI 3 文档 + 静态 Swagger UI，随接口变更同步更新 |
+| 部署 | Dockerfile + Docker Compose（应用 + PostgreSQL） |
+
+尚未完成环境验证的部分和负责人见 [架构基线](docs/architecture.md) 的“风险与待验证事项”。
+
+## 分工概览
+
+| 成员 | 角色 | 主责范围 |
+| --- | --- | --- |
+| 孙铭坤 | 组长 / 后端与架构 | 需求与架构、工单/审批/认证后端、OpenAPI、分支集成、演示统稿 |
+| 雷凯 | AI 与质量 | AI 适配与降级、异步审计/通知、测试体系、AI4SE 使用记录 |
+| 庞乐鸣 | 前端与交付 | SPA 界面、Docker/Compose/PostgreSQL、部署文档、CI/CD（冲刺） |
+
+全员共同负责：细化需求、评审接口、为本人代码补测试、互相评审、更新 AI 使用记录，以及最终报告和答辩。每个模块只有一个主责人；跨模块改动先同步接口，再提 PR。完整职责、协作边界和时间表见 [三人分工与协作约定](docs/team.md)。
+
+## 仓库结构
+
+```text
+.
+├── docs/
+│   ├── ai-usage-log.md
+│   ├── architecture.md
+│   └── team.md
+├── src/main/java/com/cst3492/ticket/
+│   ├── ApiApplication.java
+│   └── health/HealthResource.java
+├── src/main/webapp/
+│   ├── WEB-INF/beans.xml
+│   └── index.html
+├── src/test/java/com/cst3492/ticket/HealthResourceTest.java
+├── .editorconfig
+├── .env.example
+├── .gitattributes
+├── .gitignore
+├── pom.xml
+└── README.md
+```
+
+当前只包含可构建的 Maven 骨架、健康检查占位端点和初始化文档；业务模块、AI、前端和容器配置按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
+
+## 快速开始
+
+前置条件：JDK 17、Maven 3.9+。Docker 与 Docker Compose v2 在容器化阶段需要。
+
+```bash
+# 运行单元测试
+mvn clean test
+
+# 构建可部署的 WAR，产物为 target/smart-ticket.war
+mvn clean package
+```
+
+当前阶段的健康检查端点预留为 `GET /api/health`（部署后的完整路径受应用上下文影响）。本地 WildFly 部署和 Compose 一键启动命令会在环境验证后补充，不把未验证的命令写进仓库。
+
+AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约定。复制为 `.env` 后本地使用；`.env` 已被忽略，禁止提交真实密钥。
+
+## 协作约定
+
+- `main` 始终保持可构建；功能开发使用短生命周期分支：`feat/smk-<topic>`、`feat/lk-<topic>`、`feat/plm-<topic>`，修复使用 `fix/<topic>`。
+- 提交信息采用 `type(scope): summary`，例如 `feat(ticket): add approval endpoint`、`test(ai): cover invalid model output`、`docs(team): clarify ownership`。
+- 每次合并前至少一名队友评审；接口路径、DTO、状态流转、数据库字段或异步事件变更必须提前同步三人，并同步更新文档。
+- 每日 15 分钟同步进展和阻塞；阻塞当天提出，不等到截止前合并。
+- 不提交密钥、真实个人数据、构建产物、日志或 IDE 配置。AI 生成或修改的内容须由主责人理解、验证并记录到 [AI 使用记录](docs/ai-usage-log.md)。
+- 完成标准见 [三人分工与协作约定](docs/team.md) 的“完成定义（DoD）”。
+
+## 文档
+
+- [三人分工与协作约定](docs/team.md)
+- [架构基线（草案 v0.1）](docs/architecture.md)
+- [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
