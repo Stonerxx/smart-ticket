@@ -18,6 +18,7 @@
 | 2026-12-16 | 需求与设计 | DeepSeek Harness（deepseek-flash） | 对照课程作业截图与选题截图，整理精简版 MVP、用户角色、状态流转、非目标、三个成员的分工建议和技术基线。 | 采用为初始草案：符合“一周精简版、实体少、前端简单、四个亮点”的选题方向；不把任何未评审建议标成已定方案。 | 逐条对照两张截图与课程要求；草案写入 `README.md`、`docs/architecture.md`、`docs/team.md`，待三人评审确认。 | 评审通过后由孙铭坤更新为 v1；不同意的条目要在此写明原因和替代决定。 | 孙铭坤 |
 | 2026-12-16 | 工程初始化 | DeepSeek Harness（deepseek-flash） | 生成 Maven WAR 项目骨架、健康检查占位端点及单元测试、仓库规范文件与初始化文档草稿。 | 采用为初始骨架：Java 17 + Jakarta EE 10 + WildFly 31/Maven 结构与课程技术栈一致；健康检查仅用于验证构建，不代表业务功能完成。 | 本地运行 `mvn clean package`（包含测试）成功，生成 `target/smart-ticket.war`；检查工作树只包含预期文件；待全员评审。 | 各模块主责人按分工实现并替换/扩展占位内容；在本文件追加自己的 AI 使用记录。 | 孙铭坤 |
 | 2026-12-18 | API 契约与文档 | DeepSeek Harness（deepseek-flash） | 根据三人确认的分工和架构基线，生成 OpenAPI 3.0.3 v1 契约（10 个路径）、Swagger UI 静态入口、根上下文部署描述符，并补充架构中的 `approval` 字段、通知已读字段和当前状态。 | 采用为 v1 API 契约草案，待 PR 评审；Swagger UI 使用固定版本 5.36.0，并保留 LICENSE/NOTICE 文件。 | `@apidevtools/swagger-parser` 校验通过；WildFly 31.0.1.Final 部署后 `/api/health`、`/openapi.yaml`、`/swagger-ui/` 均返回 200，无头 Chrome 成功渲染 Swagger UI；`mvn clean package` 通过。 | 合并后作为前后端接口依据；业务接口、真实 LLM 和 Docker/PostgreSQL 仍按分工继续实现与验证。 | 孙铭坤 |
+| 2026-12-18 | 后端实现 | DeepSeek Harness（deepseek-flash） | 实现 Session 认证、工单/审批主链路、JPA 实体与持久化配置、AI SPI 契约和事件快照；补充会话 Cookie 安全配置、单元测试与本地 API 冒烟验证。 | 采用为后端第一版：认证和工单主链路可运行；AI Bean 未安装时使用最小 FALLBACK（AI 字段为空），真实 LLM、mock 与完整规则降级留给 AI 工作包。 | `mvn clean test`：14 个测试通过；WildFly 31.0.1.Final + H2 `SmartTicketDS` 部署验证；本地 API 冒烟覆盖登录/登出、角色校验、提交、审批、越权、重复审批、字段校验和非法 JSON；真实 LLM 与 PostgreSQL 仍待验证。 | AI 接口和事件快照已记录到架构文档；后续由 AI、异步、测试、前端和部署工作包继续。 | 孙铭坤 |
 
 ## 后续必须补齐的记录
 

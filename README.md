@@ -99,15 +99,24 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 │   └── team.md
 ├── src/main/java/com/cst3492/ticket/
 │   ├── ApiApplication.java
-│   └── health/HealthResource.java
+│   ├── ai/
+│   ├── auth/
+│   ├── common/
+│   ├── health/
+│   └── ticket/
+├── src/main/resources/META-INF/persistence.xml
 ├── src/main/webapp/
 │   ├── openapi.yaml
 │   ├── swagger-ui/
 │   ├── WEB-INF/
 │   │   ├── beans.xml
-│   │   └── jboss-web.xml
+│   │   ├── jboss-web.xml
+│   │   └── web.xml
 │   └── index.html
-├── src/test/java/com/cst3492/ticket/HealthResourceTest.java
+├── src/test/java/com/cst3492/ticket/
+│   ├── auth/
+│   ├── ticket/
+│   └── HealthResourceTest.java
 ├── .editorconfig
 ├── .env.example
 ├── .gitattributes
@@ -116,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 └── README.md
 ```
 
-当前包含可构建的 Maven 骨架、健康检查占位端点、v1 API 契约（[openapi.yaml](src/main/webapp/openapi.yaml)）、Swagger UI 静态入口和初始化文档；业务模块、AI、前端和容器配置按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
+当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路，以及对应的单元测试。AI 适配实现、异步审计/通知、SPA、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
 
 ## 快速开始
 
@@ -130,7 +139,19 @@ mvn clean test
 mvn clean package
 ```
 
-应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `GET /openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。Day 1 已验证 WildFly 31.0.1.Final 手动部署、健康检查和文档入口；本地启动脚本与 Compose 一键启动命令仍待部署负责人补充。
+### 本地运行（后端）
+
+应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。后端已在 WildFly 31.0.1.Final + Java 17 + 本地 H2 数据源下验证；运行前需要在 WildFly 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地 H2 / 最终 PostgreSQL），然后部署 `target/smart-ticket.war`。数据源脚本、Compose 和完整启动说明由部署负责人补充。
+
+当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；审计/通知查询、AI 实现、SPA 和容器化仍待其他工作包完成。AI 实现未安装时，工单仍可提交并标记 `FALLBACK`。
+
+演示账号（仅用于课程演示，不得用于生产）：
+
+| 角色 | 用户名 | 密码 |
+| --- | --- | --- |
+| 员工 | `employee` | `employee123` |
+| 员工 | `employee2` | `employee123` |
+| 管理员 | `admin` | `admin123` |
 
 AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约定。复制为 `.env` 后本地使用；`.env` 已被忽略，禁止提交真实密钥。
 

@@ -1,6 +1,6 @@
 # 架构基线（v1.0）
 
-> 状态：Day 1 开发基线（三人已确认分工，2026-12-18 起按本基线实施）
+> 状态：v1.0 开发基线；认证与工单主链路已实现（2026-12-18）
 > 更新日期：2026-12-18
 > 主责：孙铭坤
 
@@ -47,21 +47,24 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 | 路径 | 内容 | 主责 | 当前状态 |
 | --- | --- | --- | --- |
 | `com.cst3492.ticket.ApiApplication` | JAX-RS 入口，统一前缀 `/api` | 孙铭坤 | 已创建 |
-| `com.cst3492.ticket.health` | `GET /api/health` 健康检查 | 孙铭坤 | 已创建占位端点 |
-| `com.cst3492.ticket.common` | 统一错误响应、异常映射、通用配置/工具 | 孙铭坤 | 待实现 |
-| `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 待实现 |
-| `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 待实现 |
-| `com.cst3492.ticket.ai` | AiProvider 接口、OpenAI 兼容 Provider、mock、解析校验、降级 | 雷凯 | 待实现 |
+| `com.cst3492.ticket.health` | `GET /api/health` 健康检查 | 孙铭坤 | 已实现 |
+| `com.cst3492.ticket.common` | 统一错误响应、异常映射、通用配置/工具 | 孙铭坤 | 已实现 |
+| `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 已实现 |
+| `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 已实现（审计/通知查询不在本包） |
+| `com.cst3492.ticket.ai` | `AiAssessmentService` 契约；Provider/mock/真实调用/解析/降级实现 | 雷凯 | 契约已创建，实现待完成 |
 | `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 待实现 |
 | `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 待实现 |
 | `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 占位页已创建 |
 | `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
 | `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
-| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 健康检查单测已创建 |
+| `src/main/webapp/WEB-INF/web.xml` | Session Cookie、超时和跟踪模式配置 | 孙铭坤 | 已创建 |
+| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 认证/工单单测已扩充，API 集成测试待补充 |
 | `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 待实现 |
-| `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 待实现 |
+| `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 已创建 |
 
 不新增独立 Maven 子模块；通过包边界和小范围评审控制耦合。HTTP 资源只做参数绑定、权限入口和响应映射，业务规则放在 CDI 服务中，JPA 查询放在 Repository 中。
+
+AI 集成契约与最小降级：`com.cst3492.ticket.ai.AiAssessmentService#assess(title, description)` 返回 `AiAssessment`，AI 工作包提供实现 Bean。当前 `TicketService` 在实现未安装、抛异常或返回空结果时使用最小 `FALLBACK` 继续流转；最小降级的 AI 字段可为空，完整的真实 LLM、mock 和规则降级由 AI 工作包补充。
 
 ## 4. 领域模型
 
@@ -128,6 +131,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
 - 提交成功后发布事件，生成 `TICKET_SUBMITTED` 和 `AI_ASSESSED`/`AI_FALLBACK` 审计记录；异步通知所有管理员有新工单待审批。
 - 审批成功后发布事件，生成 `APPROVED` 或 `REJECTED` 审计记录；异步通知工单提交者审批结果。
 - 事件只携带标量快照：ticketId、actorId、action、title、decision 等，不传递懒加载 JPA 实体。
+- 已定义的事件类型：`TicketSubmittedEvent(ticketId, actorId, title, aiMode, aiModel, occurredAt)` 和 `TicketDecidedEvent(ticketId, actorId, submitterId, title, decision, comment, occurredAt)`，位于 `ticket.event`。`TicketService` 在事务提交后通过 CDI `fireAsync` 发布。
 - 监听器使用 CDI `@ObservesAsync` 独立处理审计和通知；监听器异常写入服务端日志，不回滚已经完成的工单/审批主流程。MVP 不做失败重试队列。
 
 ## 6. REST API 契约（v1）
@@ -180,6 +184,8 @@ TicketDetail {
 4. 解析并校验输出：分类、优先级、风险等级必须属于枚举；摘要和建议不能超长或为空。校验失败视为调用失败。
 5. Provider 调用失败、超时、配置缺失或输出非法时，使用确定性规则降级，返回 `aiMode = FALLBACK`；`mock` 模式返回 `aiMode = MOCK`；真实成功返回 `LLM`。
 6. 工单服务保存结果并进入 `PENDING_APPROVAL`。AI 结果只是建议，管理员界面必须同时显示“AI 辅助，需人工复核”的提示和 `aiMode`。
+
+当前后端通过 CDI `Instance<AiAssessmentService>` 查找实现：未安装、调用异常或返回空结果时使用最小 `FALLBACK`，因此工单流程不会被 AI 模块阻塞。真实 LLM 调用和完整规则降级由 AI 工作包实现。
 
 ### 7.2 输出结构
 
@@ -247,6 +253,8 @@ SMARTTICKET_AI_TIMEOUT_SECONDS
 | 演示回归 | 手工脚本 + 自动化测试结果 | 员工和管理员完整故事线、异常提示、审计可追溯 |
 
 测试归属：每个模块主责人补本模块测试；雷凯搭建测试基础设施、定义 API 测试用例并评审质量。测试不能只覆盖正常路径，至少覆盖：未登录、员工访问他人资源、重复审批、驳回/通过后的状态、AI 超时/非法 JSON/缺字段、空标题/超长输入。`mvn test` 应可运行单元测试；集成测试的运行方式在 D1 确定并写入 README，不能依赖未提交的本地配置。
+
+当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试由测试工作包继续补充。
 
 ## 11. 风险与待验证事项
 

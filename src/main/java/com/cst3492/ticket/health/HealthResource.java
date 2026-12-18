@@ -1,5 +1,6 @@
 package com.cst3492.ticket.health;
 
+import com.cst3492.ticket.auth.PublicEndpoint;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -17,6 +18,7 @@ public class HealthResource {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
+    @PublicEndpoint
     public Map<String, String> health() {
         return Map.of(
                 "status", "UP",
