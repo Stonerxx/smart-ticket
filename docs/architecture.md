@@ -1,7 +1,7 @@
-# 架构基线（草案 v0.1）
+# 架构基线（v1.0）
 
-> 状态：初始化基线，待三人评审
-> 更新日期：2026-12-16
+> 状态：Day 1 开发基线（三人已确认分工，2026-12-18 起按本基线实施）
+> 更新日期：2026-12-18
 > 主责：孙铭坤
 
 本文档记录 SmartTicket 的技术基线、模块边界和接口约定。若实现阶段需要偏离，先更新本文档并通知全员，再合并代码。
@@ -54,7 +54,9 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 | `com.cst3492.ticket.ai` | AiProvider 接口、OpenAI 兼容 Provider、mock、解析校验、降级 | 雷凯 | 待实现 |
 | `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 待实现 |
 | `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 待实现 |
-| `src/main/webapp/**` | SPA 页面、样式和脚本；API 文档静态资源 | 庞乐鸣 / 孙铭坤 | 占位页已创建 |
+| `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 占位页已创建 |
+| `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
+| `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
 | `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 健康检查单测已创建 |
 | `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 待实现 |
 | `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 待实现 |
@@ -69,7 +71,7 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 | `Ticket` | id、title、description、status、category、priority、riskLevel、summary、suggestion、aiMode、aiModel、submittedBy、createdAt、updatedAt、version | AI 结果内嵌在工单中，MVP 不单独建评估实体 |
 | `ApprovalRecord` | id、ticket、reviewer、decision、comment、createdAt | 管理员每次最终决定的记录；MVP 中一张工单只有一次决定 |
 | `AuditLog` | id、ticket、actor、action、detail、createdAt | 提交、AI 评估/降级、通过、驳回等审计事件 |
-| `Notification` | id、recipient、ticket、message、isRead、createdAt | 站内通知，MVP 不发送邮件或短信 |
+| `Notification` | id、recipient、ticket、message、read、createdAt | 站内通知，MVP 不发送邮件或短信 |
 
 枚举约定：
 
@@ -128,7 +130,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
 - 事件只携带标量快照：ticketId、actorId、action、title、decision 等，不传递懒加载 JPA 实体。
 - 监听器使用 CDI `@ObservesAsync` 独立处理审计和通知；监听器异常写入服务端日志，不回滚已经完成的工单/审批主流程。MVP 不做失败重试队列。
 
-## 6. REST API 契约（草案 v1）
+## 6. REST API 契约（v1）
 
 统一前缀 `/api`，请求和响应使用 JSON；登录后使用同源 `HttpSession`，前端 `fetch` 不需要跨域配置。路径和字段以本节和 OpenAPI 文档为准。
 
@@ -155,7 +157,7 @@ UserView { id, username, displayName, role }
 TicketDetail {
   id, title, description, status, category, priority, riskLevel,
   summary, suggestion, aiMode, aiModel,
-  submittedBy, createdAt, updatedAt
+  submittedBy, createdAt, updatedAt, approval
 }
 ```
 
@@ -163,9 +165,10 @@ TicketDetail {
 
 ### API 文档
 
-- 目标是 OpenAPI 3 文档 + 静态 Swagger UI，随应用上下文提供：`/openapi.yaml` 和 `/swagger-ui/`（具体文件由孙铭坤负责，庞乐鸣只在界面中放入口）。
+- 已创建 OpenAPI 3.0.3 的 v1 契约 `src/main/webapp/openapi.yaml`（版本 1.0.0）和静态 Swagger UI `src/main/webapp/swagger-ui/`；部署后分别通过 `/openapi.yaml` 和 `/swagger-ui/` 访问。
+- 应用通过 `WEB-INF/jboss-web.xml` 固定部署在根上下文 `/`，因此 OpenAPI 的 `servers.url: /` 与 `/api/...` 接口路径一致。
 - MVP 采用仓库内维护的 OpenAPI YAML，避免依赖 WildFly 默认配置中未启用的 MicroProfile OpenAPI 子系统；实现代码变化时必须在同一个 PR 中同步更新文档。若后续启用自动生成，必须先验证生成结果与静态文档一致。
-- Swagger UI 必须能查看所有 MVP 接口，至少为提交工单、审批、错误响应和登录给出请求/响应示例。
+- Swagger UI 加载 v1 契约并覆盖所有 MVP 接口；提交工单、审批、错误响应和登录均提供请求/响应示例。接口实现后还需用真实响应核对示例与错误码。
 
 ## 7. AI 集成设计
 
@@ -249,7 +252,7 @@ SMARTTICKET_AI_TIMEOUT_SECONDS
 
 | 风险/待验证项 | 影响 | 应对 | 负责人与时间 |
 | --- | --- | --- | --- |
-| WildFly 31 的 H2/PostgreSQL 数据源、JDBC 驱动和部署配置 | 阻塞服务启动和持久化 | D1 做最小连通性验证，确认 JNDI 名和驱动放置方式；记录到本文档 | 孙铭坤、庞乐鸣，D1 |
+| WildFly 31 的 H2/PostgreSQL 数据源、JDBC 驱动和部署配置 | 阻塞服务启动和持久化 | Day 1 已验证 WildFly 31.0.1.Final + Java 17 部署、根上下文、健康检查、Swagger UI 和 H2 `SmartTicketDS` 连接；PostgreSQL/Docker 环境由庞乐鸣继续验证 | 孙铭坤、庞乐鸣，D1 |
 | 真实 LLM 的 Provider、密钥、网络可用性 | 无法演示真实 LLM 路径 | D1 确认可用 Provider/密钥；保留 mock 和 FALLBACK 作为离线路径，并单独证明真实调用 | 雷凯，D1 |
 | 团队机器缺少 Docker/Compose 环境 | 无法验证容器化亮点 | D1 确认至少一台可运行环境；必要时使用队友机器或云端 CI 运行验证 | 庞乐鸣，D1 |
 | OpenAPI 文档与代码漂移 | 文档不可信，影响 API 文档亮点 | 同一 PR 更新文档；评审清单包含接口检查；不依赖默认未启用的服务端 OpenAPI 子系统 | 孙铭坤，全程 |
