@@ -64,7 +64,7 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 
 不新增独立 Maven 子模块；通过包边界和小范围评审控制耦合。HTTP 资源只做参数绑定、权限入口和响应映射，业务规则放在 CDI 服务中，JPA 查询放在 Repository 中。
 
-AI 集成契约与最小降级：`com.cst3492.ticket.ai.AiAssessmentService#assess(title, description)` 返回 `AiAssessment`，AI 工作包提供实现 Bean。当前 `TicketService` 在实现未安装、抛异常或返回空结果时使用最小 `FALLBACK` 继续流转；最小降级的 AI 字段可为空，完整的真实 LLM、mock 和规则降级由 AI 工作包补充。
+AI 集成契约与最小降级：`com.cst3492.ticket.ai.AiAssessmentService#assess(title, description)` 返回 `AiAssessment`，AI 工作包提供实现 Bean。当前 `TicketService` 在实现未安装、抛异常或返回空结果时使用最小 `FALLBACK` 继续流转；调用 AI 前会先校验 EMPLOYEE 角色，LLM/MOCK 结果缺少分类、优先级、风险等级或摘要/建议为空时也按失败处理。最小降级的 AI 字段可为空，完整的真实 LLM、mock 和规则降级由 AI 工作包补充。
 
 ## 4. 领域模型
 
@@ -131,7 +131,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
 - 提交成功后发布事件，生成 `TICKET_SUBMITTED` 和 `AI_ASSESSED`/`AI_FALLBACK` 审计记录；异步通知所有管理员有新工单待审批。
 - 审批成功后发布事件，生成 `APPROVED` 或 `REJECTED` 审计记录；异步通知工单提交者审批结果。
 - 事件只携带标量快照：ticketId、actorId、action、title、decision 等，不传递懒加载 JPA 实体。
-- 已定义的事件类型：`TicketSubmittedEvent(ticketId, actorId, title, aiMode, aiModel, occurredAt)` 和 `TicketDecidedEvent(ticketId, actorId, submitterId, title, decision, comment, occurredAt)`，位于 `ticket.event`。`TicketService` 在事务提交后通过 CDI `fireAsync` 发布。
+- 已定义的事件类型：`TicketSubmittedEvent(ticketId, actorId, title, aiMode, aiModel, occurredAt)` 和 `TicketDecidedEvent(ticketId, actorId, submitterId, title, decision, comment, decidedAt)`，位于 `ticket.event`。`TicketService` 在事务提交后通过 CDI `fireAsync` 发布；审批事件的 `comment` 和 `decidedAt` 取自持久化的 `ApprovalRecord`（空白意见统一为 `null`）。
 - 监听器使用 CDI `@ObservesAsync` 独立处理审计和通知；监听器异常写入服务端日志，不回滚已经完成的工单/审批主流程。MVP 不做失败重试队列。
 
 ## 6. REST API 契约（v1）

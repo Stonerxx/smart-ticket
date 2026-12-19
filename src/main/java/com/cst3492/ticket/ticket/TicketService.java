@@ -41,6 +41,7 @@ public class TicketService {
     private Event<TicketDecidedEvent> decidedEvents;
 
     public TicketDetail create(SessionUser actor, TicketCreateRequest request) {
+        TicketPolicy.requireEmployee(actor.role());
         AiAssessment assessment = resolveAssessment(request);
         TicketDetail detail = transactionalService.create(actor, request, assessment);
         publishSubmitted(actor, detail);
@@ -57,7 +58,7 @@ public class TicketService {
 
     public TicketDetail decide(SessionUser actor, long ticketId, TicketDecisionRequest request) {
         TicketDetail detail = transactionalService.decide(actor, ticketId, request);
-        publishDecided(actor, detail, request);
+        publishDecided(actor, detail);
         return detail;
     }
 
@@ -73,6 +74,10 @@ public class TicketService {
                 LOGGER.warning("AI assessment returned no usable result; using fallback assessment.");
                 return fallbackAssessment();
             }
+            if (!isCompleteAssessment(assessment)) {
+                LOGGER.warning("AI assessment is incomplete; using fallback assessment.");
+                return fallbackAssessment();
+            }
             if (tooLong(assessment.summary(), MAX_SUMMARY_LENGTH)
                     || tooLong(assessment.suggestion(), MAX_SUGGESTION_LENGTH)
                     || tooLong(assessment.aiModel(), MAX_AI_MODEL_LENGTH)) {
@@ -81,11 +86,26 @@ public class TicketService {
             }
             return assessment;
         } catch (RuntimeException exception) {
-            LOGGER.log(Level.WARNING,
-                    "AI assessment failed; using fallback assessment: " + exception.getMessage());
-            LOGGER.log(Level.FINE, "AI assessment failure detail", exception);
+            // Do not log raw provider messages or stack traces: they may contain
+            // request content, URLs, or credentials from a remote provider.
+            LOGGER.warning("AI assessment failed; using fallback assessment.");
+            LOGGER.log(Level.FINE, "AI assessment failure type: {0}",
+                    exception.getClass().getSimpleName());
             return fallbackAssessment();
         }
+    }
+
+    private static boolean isCompleteAssessment(AiAssessment assessment) {
+        if (assessment.aiMode() != AiMode.LLM && assessment.aiMode() != AiMode.MOCK) {
+            return true;
+        }
+        return assessment.category() != null
+                && assessment.priority() != null
+                && assessment.riskLevel() != null
+                && assessment.summary() != null
+                && !assessment.summary().isBlank()
+                && assessment.suggestion() != null
+                && !assessment.suggestion().isBlank();
     }
 
     private static boolean tooLong(String value, int maxLength) {
@@ -117,15 +137,22 @@ public class TicketService {
         }
     }
 
-    private void publishDecided(SessionUser actor, TicketDetail detail, TicketDecisionRequest request) {
+    private void publishDecided(SessionUser actor, TicketDetail detail) {
+        ApprovalView approval = detail.getApproval();
+        if (approval == null) {
+            LOGGER.warning("Ticket decision succeeded but approval data is missing; skipping event for ticket "
+                    + detail.getId());
+            return;
+        }
+
         TicketDecidedEvent event = new TicketDecidedEvent(
                 detail.getId(),
                 actor.id(),
                 detail.getSubmittedBy().getId(),
                 detail.getTitle(),
-                request.getDecision(),
-                request.getComment(),
-                Instant.now());
+                approval.getDecision(),
+                approval.getComment(),
+                Instant.parse(approval.getCreatedAt()));
         try {
             decidedEvents.fireAsync(event).whenComplete((ignored, error) -> {
                 if (error != null) {

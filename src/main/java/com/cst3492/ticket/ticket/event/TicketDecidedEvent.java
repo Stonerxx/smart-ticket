@@ -14,6 +14,6 @@ public record TicketDecidedEvent(
         String title,
         Decision decision,
         String comment,
-        Instant occurredAt
+        Instant decidedAt
 ) {
 }
