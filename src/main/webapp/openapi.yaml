@@ -119,6 +119,12 @@ paths:
       responses:
         '201':
           description: Ticket created with an AI assessment.
+          headers:
+            Location:
+              description: URI of the created ticket.
+              schema:
+                type: string
+                format: uri
           content:
             application/json:
               schema:
