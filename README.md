@@ -125,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 └── README.md
 ```
 
-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路，以及对应的单元测试。AI 适配实现、异步审计/通知、SPA、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
+当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。AI 适配实现、异步审计/通知接口、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
 
 ## 快速开始
 
@@ -169,4 +169,5 @@ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约�
 - [三人分工与协作约定](docs/team.md)
 - [架构基线（v1.0）](docs/architecture.md)
 - [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
+- [前端接口对接说明（SPA）](docs/web-integration.md)
 - [OpenAPI v1 契约](src/main/webapp/openapi.yaml)
