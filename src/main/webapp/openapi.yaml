@@ -1,0 +1,676 @@
+openapi: 3.0.3
+info:
+  title: SmartTicket API
+  version: 1.0.0
+  description: |
+    REST API for the SmartTicket AI-assisted ticket and approval platform.
+
+    The API is deployed at the application context root and uses JSON over HTTPS/HTTP.
+    After a successful `POST /api/auth/login`, the browser holds a same-origin
+    `JSESSIONID` cookie. Session cookies are HTTP-only and are validated on every
+    protected request; role and ownership checks are enforced by the server.
+
+    This document is the v1 contract. Changes to paths, DTOs, status codes, error
+    codes, enums, or async event fields must update this file and the architecture
+    document in the same pull request.
+servers:
+  - url: /
+    description: Same-origin application root (WildFly context root)
+security:
+  - sessionCookie: []
+tags:
+  - name: Auth
+    description: Demo session authentication
+  - name: Tickets
+    description: Ticket submission, listing, approval, and audit history
+  - name: Notifications
+    description: Per-user in-app notifications
+  - name: System
+    description: Service health
+paths:
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Log in with a demo account
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: employee
+              password: replace-with-demo-password
+      responses:
+        '200':
+          description: Login succeeded. The response sets an HTTP-only session cookie.
+          headers:
+            Set-Cookie:
+              description: Session cookie containing the JSESSIONID.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserView'
+              example:
+                id: 1
+                username: employee
+                displayName: Demo Employee
+                role: EMPLOYEE
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+      description: |
+        Starts a server-side session. The session cookie is HTTP-only and is sent
+        automatically by the browser on subsequent same-origin requests.
+  /api/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Log out and invalidate the session
+      operationId: logout
+      responses:
+        '204':
+          description: Logged out.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/auth/me:
+    get:
+      tags:
+        - Auth
+      summary: Get the current user
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Current authenticated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/tickets:
+    post:
+      tags:
+        - Tickets
+      summary: Submit a ticket and run the AI assessment
+      operationId: createTicket
+      description: |
+        Only EMPLOYEE accounts may submit tickets. The server creates the ticket,
+        asks the AI assessment service for a category, priority, risk level,
+        summary, and suggestion, stores the result, and moves the ticket to
+        PENDING_APPROVAL. If the AI call fails or its output is invalid, the
+        deterministic fallback is stored with `aiMode=FALLBACK` and the ticket
+        still enters PENDING_APPROVAL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketCreateRequest'
+            example:
+              title: VPN access request
+              description: I cannot connect to the corporate VPN from my new laptop.
+      responses:
+        '201':
+          description: Ticket created with an AI assessment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDetail'
+              example:
+                id: 42
+                title: VPN access request
+                description: I cannot connect to the corporate VPN from my new laptop.
+                status: PENDING_APPROVAL
+                category: IT_SUPPORT
+                priority: MEDIUM
+                riskLevel: LOW
+                summary: The employee cannot connect to the corporate VPN.
+                suggestion: Verify the account status and reset the VPN credentials.
+                aiMode: LLM
+                aiModel: example-model
+                submittedBy:
+                  id: 1
+                  username: employee
+                  displayName: Demo Employee
+                  role: EMPLOYEE
+                createdAt: '2026-12-18T10:15:30+08:00'
+                updatedAt: '2026-12-18T10:15:31+08:00'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    get:
+      tags:
+        - Tickets
+      summary: List tickets visible to the current user
+      operationId: listTickets
+      description: |
+        EMPLOYEE accounts receive only their own tickets. ADMIN accounts receive
+        all tickets. The optional status filter is applied server-side. Results
+        are ordered newest first. This MVP does not paginate.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Optional status filter.
+          schema:
+            $ref: '#/components/schemas/TicketStatus'
+      responses:
+        '200':
+          description: Ticket summaries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/tickets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TicketIdPath'
+    get:
+      tags:
+        - Tickets
+      summary: Get one ticket
+      operationId: getTicket
+      description: |
+        EMPLOYEE accounts may read only tickets they submitted. ADMIN accounts may
+        read any ticket. A ticket that exists but is not visible to an EMPLOYEE is
+        reported as 404 so the API does not leak its existence.
+      responses:
+        '200':
+          description: Ticket detail, including the AI assessment and decision if present.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/tickets/{id}/decision:
+    parameters:
+      - $ref: '#/components/parameters/TicketIdPath'
+    post:
+      tags:
+        - Tickets
+      summary: Approve or reject a ticket
+      operationId: decideTicket
+      description: |
+        Only ADMIN accounts may decide. The ticket must be PENDING_APPROVAL.
+        A decision is final and writes one ApprovalRecord. Two administrators
+        deciding the same ticket concurrently receive a conflict for the later
+        request. The AI result is advisory; this human decision is the final one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketDecisionRequest'
+            example:
+              decision: APPROVE
+              comment: Verified with the IT desk; access has been granted.
+      responses:
+        '200':
+          description: The updated ticket detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/tickets/{id}/audit:
+    parameters:
+      - $ref: '#/components/parameters/TicketIdPath'
+    get:
+      tags:
+        - Tickets
+      summary: Get the audit timeline for one ticket
+      operationId: getTicketAudit
+      description: |
+        EMPLOYEE accounts may read audit records for their own tickets. ADMIN
+        accounts may read any ticket's audit timeline. Records are ordered oldest
+        first.
+      responses:
+        '200':
+          description: Audit entries for the ticket.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditLogEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/notifications:
+    get:
+      tags:
+        - Notifications
+      summary: List the current user's notifications
+      operationId: listNotifications
+      description: Results are ordered newest first and are limited to the current user.
+      responses:
+        '200':
+          description: Notifications for the current user.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NotificationView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/notifications/{id}/read:
+    parameters:
+      - $ref: '#/components/parameters/NotificationIdPath'
+    post:
+      tags:
+        - Notifications
+      summary: Mark a notification as read
+      operationId: markNotificationRead
+      description: A user may mark only their own notification. Already-read notifications are idempotent.
+      responses:
+        '204':
+          description: Notification marked as read.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/health:
+    get:
+      tags:
+        - System
+      summary: Process health check
+      operationId: health
+      security: []
+      responses:
+        '200':
+          description: The application process is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: UP
+                service: smart-ticket
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: HttpOnly session cookie created by POST /api/auth/login.
+  parameters:
+    TicketIdPath:
+      name: id
+      in: path
+      required: true
+      description: Ticket identifier.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    NotificationIdPath:
+      name: id
+      in: path
+      required: true
+      description: Notification identifier.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+  schemas:
+    Role:
+      type: string
+      enum:
+        - EMPLOYEE
+        - ADMIN
+    TicketStatus:
+      type: string
+      enum:
+        - SUBMITTED
+        - PENDING_APPROVAL
+        - APPROVED
+        - REJECTED
+    Category:
+      type: string
+      enum:
+        - IT_SUPPORT
+        - HR
+        - FINANCE
+        - ADMINISTRATION
+        - OTHER
+    Priority:
+      type: string
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+    RiskLevel:
+      type: string
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+    AiMode:
+      type: string
+      description: How the assessment was produced.
+      enum:
+        - LLM
+        - MOCK
+        - FALLBACK
+    Decision:
+      type: string
+      enum:
+        - APPROVE
+        - REJECT
+    AuditAction:
+      type: string
+      enum:
+        - TICKET_SUBMITTED
+        - AI_ASSESSED
+        - AI_FALLBACK
+        - APPROVED
+        - REJECTED
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 1
+          maxLength: 200
+          format: password
+    UserView:
+      type: object
+      required:
+        - id
+        - username
+        - displayName
+        - role
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        displayName:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+    TicketCreateRequest:
+      type: object
+      required:
+        - title
+        - description
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    TicketDecisionRequest:
+      type: object
+      required:
+        - decision
+      properties:
+        decision:
+          $ref: '#/components/schemas/Decision'
+        comment:
+          type: string
+          maxLength: 1000
+          description: Optional reviewer comment. Recommended for rejected tickets.
+    TicketSummary:
+      type: object
+      required:
+        - id
+        - title
+        - status
+        - aiMode
+        - submittedBy
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+          maxLength: 120
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        category:
+          allOf:
+            - $ref: '#/components/schemas/Category'
+          nullable: true
+        priority:
+          allOf:
+            - $ref: '#/components/schemas/Priority'
+          nullable: true
+        riskLevel:
+          allOf:
+            - $ref: '#/components/schemas/RiskLevel'
+          nullable: true
+        aiMode:
+          $ref: '#/components/schemas/AiMode'
+        aiModel:
+          type: string
+          nullable: true
+        submittedBy:
+          $ref: '#/components/schemas/UserView'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TicketDetail:
+      allOf:
+        - $ref: '#/components/schemas/TicketSummary'
+        - type: object
+          required:
+            - description
+          properties:
+            description:
+              type: string
+              maxLength: 4000
+            summary:
+              type: string
+              nullable: true
+              description: AI-generated short summary.
+            suggestion:
+              type: string
+              nullable: true
+              description: AI-generated handling suggestion; advisory only.
+            approval:
+              allOf:
+                - $ref: '#/components/schemas/ApprovalView'
+              nullable: true
+    ApprovalView:
+      type: object
+      required:
+        - decision
+        - reviewer
+        - createdAt
+      properties:
+        decision:
+          $ref: '#/components/schemas/Decision'
+        comment:
+          type: string
+          nullable: true
+          maxLength: 1000
+        reviewer:
+          $ref: '#/components/schemas/UserView'
+        createdAt:
+          type: string
+          format: date-time
+    AuditLogEntry:
+      type: object
+      required:
+        - id
+        - ticketId
+        - action
+        - actor
+        - detail
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        ticketId:
+          type: integer
+          format: int64
+        action:
+          $ref: '#/components/schemas/AuditAction'
+        actor:
+          description: User whose action triggered the audit event.
+          allOf:
+            - $ref: '#/components/schemas/UserView'
+        detail:
+          type: string
+          description: Human-readable context; must not contain passwords or API keys.
+        createdAt:
+          type: string
+          format: date-time
+    NotificationView:
+      type: object
+      required:
+        - id
+        - ticketId
+        - message
+        - read
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        ticketId:
+          type: integer
+          format: int64
+        message:
+          type: string
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    HealthStatus:
+      type: object
+      required:
+        - status
+        - service
+      properties:
+        status:
+          type: string
+          enum:
+            - UP
+        service:
+          type: string
+          example: smart-ticket
+    ApiError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable error code.
+          example: VALIDATION_FAILED
+        message:
+          type: string
+          description: Human-readable explanation.
+          example: Request validation failed.
+        fieldErrors:
+          type: object
+          description: Field name to validation message. Present when applicable.
+          additionalProperties:
+            type: string
+  responses:
+    BadRequest:
+      description: Request validation failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: VALIDATION_FAILED
+            message: Request validation failed.
+            fieldErrors:
+              title: must not be blank
+    Unauthorized:
+      description: No valid session was provided.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: UNAUTHENTICATED
+            message: Authentication is required.
+    InvalidCredentials:
+      description: The username or password is incorrect.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: INVALID_CREDENTIALS
+            message: Invalid username or password.
+    Forbidden:
+      description: The authenticated user is not allowed to perform this operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: FORBIDDEN
+            message: You do not have permission to perform this operation.
+    NotFound:
+      description: The requested resource does not exist or is not visible to the caller.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: TICKET_NOT_FOUND
+            message: Ticket not found.
+    Conflict:
+      description: The ticket cannot be decided in its current state (including duplicate decisions).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: INVALID_TICKET_STATE
+            message: Only PENDING_APPROVAL tickets can be decided.

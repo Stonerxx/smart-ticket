@@ -101,7 +101,11 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 │   ├── ApiApplication.java
 │   └── health/HealthResource.java
 ├── src/main/webapp/
-│   ├── WEB-INF/beans.xml
+│   ├── openapi.yaml
+│   ├── swagger-ui/
+│   ├── WEB-INF/
+│   │   ├── beans.xml
+│   │   └── jboss-web.xml
 │   └── index.html
 ├── src/test/java/com/cst3492/ticket/HealthResourceTest.java
 ├── .editorconfig
@@ -112,7 +116,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 └── README.md
 ```
 
-当前只包含可构建的 Maven 骨架、健康检查占位端点和初始化文档；业务模块、AI、前端和容器配置按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
+当前包含可构建的 Maven 骨架、健康检查占位端点、v1 API 契约（[openapi.yaml](src/main/webapp/openapi.yaml)）、Swagger UI 静态入口和初始化文档；业务模块、AI、前端和容器配置按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
 
 ## 快速开始
 
@@ -126,7 +130,7 @@ mvn clean test
 mvn clean package
 ```
 
-当前阶段的健康检查端点预留为 `GET /api/health`（部署后的完整路径受应用上下文影响）。本地 WildFly 部署和 Compose 一键启动命令会在环境验证后补充，不把未验证的命令写进仓库。
+应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `GET /openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。Day 1 已验证 WildFly 31.0.1.Final 手动部署、健康检查和文档入口；本地启动脚本与 Compose 一键启动命令仍待部署负责人补充。
 
 AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约定。复制为 `.env` 后本地使用；`.env` 已被忽略，禁止提交真实密钥。
 
@@ -142,5 +146,6 @@ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约�
 ## 文档
 
 - [三人分工与协作约定](docs/team.md)
-- [架构基线（草案 v0.1）](docs/architecture.md)
+- [架构基线（v1.0）](docs/architecture.md)
 - [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
+- [OpenAPI v1 契约](src/main/webapp/openapi.yaml)
