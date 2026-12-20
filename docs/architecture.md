@@ -51,7 +51,7 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 | `com.cst3492.ticket.common` | 统一错误响应、异常映射、通用配置/工具 | 孙铭坤 | 已实现 |
 | `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 已实现 |
 | `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 已实现（审计/通知查询不在本包） |
-| `com.cst3492.ticket.ai` | `AiAssessmentService` 契约；Provider/mock/真实调用/解析/降级实现 | 雷凯 | 契约已创建，实现待完成 |
+| `com.cst3492.ticket.ai` | `AiAssessmentService` 契约；Provider/mock/真实调用/解析/降级实现 | 雷凯 | 已实现，真实服务验证见 AI 使用记录 |
 | `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 待实现 |
 | `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 待实现 |
 | `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 占位页已创建 |
@@ -64,7 +64,7 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 
 不新增独立 Maven 子模块；通过包边界和小范围评审控制耦合。HTTP 资源只做参数绑定、权限入口和响应映射，业务规则放在 CDI 服务中，JPA 查询放在 Repository 中。
 
-AI 集成契约与最小降级：`com.cst3492.ticket.ai.AiAssessmentService#assess(title, description)` 返回 `AiAssessment`，AI 工作包提供实现 Bean。当前 `TicketService` 在实现未安装、抛异常或返回空结果时使用最小 `FALLBACK` 继续流转；调用 AI 前会先校验 EMPLOYEE 角色，LLM/MOCK 结果缺少分类、优先级、风险等级或摘要/建议为空时也按失败处理。最小降级的 AI 字段可为空，完整的真实 LLM、mock 和规则降级由 AI 工作包补充。
+AI 集成契约与最小降级：`com.cst3492.ticket.ai.AiAssessmentService#assess(title, description)` 返回 `AiAssessment`，AI 工作包提供实现 Bean。当前 `TicketService` 在实现未安装、抛异常或返回空结果时使用最小 `FALLBACK` 继续流转；调用 AI 前会先校验 EMPLOYEE 角色，LLM/MOCK 结果缺少分类、优先级、风险等级或摘要/建议为空时也按失败处理。最小降级的 AI 字段可为空，DefaultAiAssessmentService 在 Provider 失败时返回完整规则结果。
 
 ## 4. 领域模型
 
@@ -180,12 +180,14 @@ TicketDetail {
 
 1. 员工提交工单后，工单服务调用 `AiAssessmentService.assess(title, description)`。
 2. 服务根据 `SMARTTICKET_AI_PROVIDER` 选择 Provider：`mock` 为本地确定性 mock；`openai-compatible` 为真实 LLM HTTP 调用。
-3. 真实调用设置连接/读取超时，限定只使用工单标题和描述，要求模型输出约定结构的 JSON。
+3. 真实调用设置连接/读取超时。构造请求前，`TicketRedactor` 分别处理标题和描述的副本，遮盖常见邮箱、长号码、IPv4、带标签的个人信息和凭据。凭据可能包含空格，命中后可遮盖至行尾。只将处理后的两个字段作为用户数据发送，要求模型输出约定结构的 JSON。
 4. 解析并校验输出：分类、优先级、风险等级必须属于枚举；摘要和建议不能超长或为空。校验失败视为调用失败。
 5. Provider 调用失败、超时、配置缺失或输出非法时，使用确定性规则降级，返回 `aiMode = FALLBACK`；`mock` 模式返回 `aiMode = MOCK`；真实成功返回 `LLM`。
+   - 降级使用本地原文，标题能分类时优先使用标题，否则参考描述。单个字段内先判断登录或系统故障，再依次匹配财务、人事、IT、行政，无法匹配时返回 OTHER。
+   - 优先级和风险综合两个字段，过滤“非紧急”“未发生泄露”等常见表达；中断或紧急提升优先级，密码、权限或泄露等提升风险。规则不能穷尽否定和多意图表达。
 6. 工单服务保存结果并进入 `PENDING_APPROVAL`。AI 结果只是建议，管理员界面必须同时显示“AI 辅助，需人工复核”的提示和 `aiMode`。
 
-当前后端通过 CDI `Instance<AiAssessmentService>` 查找实现：未安装、调用异常或返回空结果时使用最小 `FALLBACK`，因此工单流程不会被 AI 模块阻塞。真实 LLM 调用和完整规则降级由 AI 工作包实现。
+当前后端通过 CDI `Instance<AiAssessmentService>` 查找实现：未安装、调用异常或返回空结果时使用最小 `FALLBACK`，因此工单流程不会被 AI 模块阻塞。已接入 OpenAI 兼容接口，模型输出必须为单个 JSON 对象。
 
 ### 7.2 输出结构
 
@@ -199,7 +201,7 @@ TicketDetail {
 }
 ```
 
-摘要建议最长约 200 个字符，处理建议最长约 500 个字符（最终限制在 D1 与测试用例一起确定）。不要求模型输出思维过程，只接受结构化结果；多余字段忽略，缺失或非法字段触发降级。
+摘要和建议的长度上限分别为 200 和 500（Java String.length）。不要求模型输出思维过程，只接受结构化结果；多余字段忽略，缺失或非法字段触发降级。
 
 ### 7.3 配置与安全
 
@@ -216,7 +218,7 @@ SMARTTICKET_AI_TIMEOUT_SECONDS
 - 默认 `mock` 保证克隆仓库后无网络也能跑通流程；演示真实集成时使用真实 Provider 和可用密钥。真实 LLM 调用证据需要单独留存，不能只用 mock 证明已集成 LLM。
 - API Key 仅通过环境变量或本地 `.env` 注入，不能出现在前端、日志、Git 历史或测试报告中。
 - 提示词必须明确“只输出 JSON”“不要复述敏感信息”，并记录模型/提示词版本与人工验证结果到 [AI 使用记录](ai-usage-log.md)。
-- 演示数据、测试数据和提示词中不放入真实个人敏感信息。
+- 规则脱敏可能漏掉无标签姓名、变形凭据等自由文本，也可能遮盖部分业务内容。演示和测试只使用虚构工单；不能向外部模型发送的工单应使用离线 mock。
 
 ## 8. 数据存储与配置
 

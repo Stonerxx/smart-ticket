@@ -125,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 └── README.md
 ```
 
-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。AI 适配实现、异步审计/通知接口、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计/通知接口、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
 
 ## 快速开始
 
@@ -143,7 +143,20 @@ mvn clean package
 
 应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。后端已在 WildFly 31.0.1.Final + Java 17 + 本地 H2 数据源下验证；运行前需要在 WildFly 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地 H2 / 最终 PostgreSQL），然后部署 `target/smart-ticket.war`。数据源脚本、Compose 和完整启动说明由部署负责人补充。
 
-当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；审计/通知查询、AI 实现、SPA 和容器化仍待其他工作包完成。AI 实现未安装时，工单仍可提交并标记 `FALLBACK`。
+当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；审计/通知查询和容器化仍待其他工作包完成。
+
+### AI 评估与验证
+
+默认使用离线 `mock`，返回固定 `MOCK`。真实调用需在 WildFly 启动前将下列配置注入其进程环境（可用 IDE 的环境文件功能加载本机 `.env`）。WAR 不直接读取磁盘上的密钥文件。配置改变后重启服务。
+
+- `SMARTTICKET_AI_PROVIDER=openai-compatible`
+- `SMARTTICKET_AI_BASE_URL` 填受信任的 HTTPS 服务根路径（含版本，如 `/v1`），自动追加 `/chat/completions`，也接受该完整地址。
+- `SMARTTICKET_AI_MODEL` 填服务方的模型 ID，最长 128；`SMARTTICKET_AI_API_KEY` 只填密钥，不加 Bearer。
+- `SMARTTICKET_AI_TIMEOUT_SECONDS` 为正整数，默认 15 秒。
+
+外发前对标题和描述的副本进行规则脱敏，遮盖常见邮箱、长号码、IPv4、带标签的个人信息和凭据。自由文本仍有漏识别风险，请使用虚构工单，禁止外发时使用离线 mock。成功返回 `LLM`。真实配置不全、超时、HTTP 错误、非法 JSON、枚举无效或摘要/建议为空或超长（200/500）时返回完整的规则 `FALLBACK`。规则按关键词判断类别、紧急和敏感程度，最终审批由管理员负责。
+
+`mvn verify` 使用本地回环 HTTP 替身，无需密钥。单独验证真实调用时，在项目根目录的 Git 忽略文件 `.env` 逐行填写上述五项，使用无引号的 KEY=value。确认地址和额度后运行 `mvn -Dtest=LiveAiIT -Dsmartticket.live=true test`。该测试直接读取文件并发送一条虚构 VPN 工单，可能计费，降级即失败。核对 `target/surefire-reports`，只记录脱敏结果到 [AI 使用记录](docs/ai-usage-log.md)。
 
 演示账号（仅用于课程演示，不得用于生产）：
 
