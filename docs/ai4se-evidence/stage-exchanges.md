@@ -115,15 +115,15 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
    **Team decision.** Draft created on `docs/final-report`; all unconfirmed facts are bracketed placeholders or marked pending. Team members must review before submission.
 
 2. **User instruction (excerpt, translated, 2026-12-21).** "Use placeholders for the information that is not filled in yet."
-   **AI action.** Team particulars, containerization results and final delivery commit IDs were left as `[TO CONFIRM]`, **pending**, or `[TO BE ADDED]`; no personal data or unverified results were invented.
+   **AI action.** Team particulars, containerization results and the final packaging commit ID were left as `[TO CONFIRM]`, **pending**, or `[TO BE ADDED]`; no personal data or unverified results were invented.
 
-**Checks and evidence.** The draft was compared with the assignment PDF's required report order. Numerical claims (75 tests, 10 API paths, 54 AI tests) came from build output and repository inspection. All screenshot figures came from a browser run with no page errors. `docs/report/SmartTicket_Final_Report.md`; `docs/report/images/*.png`; `docs/ai-usage-log.md`; this file.
+**Checks and evidence.** The draft was compared with the assignment PDF's required report order. Numerical claims (75 tests, 10 API paths, 54 AI tests) came from build output and repository inspection. All screenshot figures came from a browser run with no page errors. `docs/report/SmartTicket_Final_Report.md`; `docs/report/images/*.png`; `docs/ai-usage-log.md`; this file. First delivery-stage commit: `ac6b3d1`.
 
 **Pending before submission.**
 
 - Fill `[TO CONFIRM]` team particulars (full name as registered, matriculation numbers, e-mail, phone) and add other particulars if required.
 - Insert final containerization/PostgreSQL evidence from #7 (or omit that highlight only if the team decides to present three completed highlights; do not claim it as verified).
-- Add the final delivery commit ID and `git show` evidence.
+- Add the final packaging commit ID (the draft delivery commit is `ac6b3d1`) and its `git show` evidence when packaging is complete.
 - Ask Pang Leming to confirm whether any AI tools were used for the SPA, deployment or CI work and, if so, record them in `docs/ai-usage-log.md`. No such entry exists yet; the record must not invent one.
 - Re-run the real-provider call after the redaction revision if a key is available, and record it.
 - Fix/document the JDK 17 HTTP-client setting in `AuditNotificationIT` and finish the test work package.
@@ -133,5 +133,5 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 ## Open log items (not yet answered)
 
 1. **Frontend/deployment AI usage.** `docs/ai-usage-log.md` currently contains entries recorded by Sun Mingkun and Lei Kai only. Pang Leming's SPA and deployment ownership should be checked for actual AI usage and, if used, recorded by him. Absence from the current log is not evidence that AI was unused.
-2. **Delivery-stage commit.** This stage has no committed delivery commit ID until the report is committed; add it and the corresponding `git show` after team review.
+2. **Final packaging commit.** The first delivery-stage commit is `ac6b3d1` (report, figures and stage log). Add the final packaging commit and its `git show` output after team review.
 3. **Live LLM re-check.** The recorded live call preceded the final redaction revision. The post-revision request was verified against a local stub only.
