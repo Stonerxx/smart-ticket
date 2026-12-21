@@ -1,11 +1,9 @@
 /**
  * 通知中心：展示当前用户通知，支持标记已读。
- * 通知接口尚未实现时自动回退 mock，并在页面上明确标注。
  */
 
 import { api } from '../api/endpoints.js';
-import { isMocked } from '../api/client.js';
-import { refreshNotifications } from '../state/session.js';
+import { setNotifications } from '../state/store.js';
 import {
   escapeHtml,
   formatDateTime,
@@ -40,7 +38,8 @@ async function load(root) {
 
   try {
     const items = await api.listNotifications();
-    const mocked = isMocked('/notifications');
+    if (!container.isConnected) return;
+    setNotifications(items);
 
     if (!items.length) {
       showEmpty(container, '暂无通知', '提交或审批工单后会产生通知。');
@@ -48,7 +47,6 @@ async function load(root) {
     }
 
     container.innerHTML = `
-      ${mocked ? '<p class="notice notice-mock">通知接口尚未由后端实现，当前展示演示数据（已标注 mock）。</p>' : ''}
       <ul class="notice-list">
         ${items.map((item) => noticeItem(item)).join('')}
       </ul>`;
@@ -59,7 +57,7 @@ async function load(root) {
         button.disabled = true;
         try {
           await api.markNotificationRead(id);
-          await refreshNotifications();
+          if (!container.isConnected) return;
           toast('已标记为已读。', 'success');
           await load(root);
         } catch (error) {

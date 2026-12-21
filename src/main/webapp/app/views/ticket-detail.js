@@ -1,10 +1,8 @@
 /**
  * 工单详情：工单信息、AI 评估结果、人工审批面板与审计时间线。
- * 审计接口未实现时自动回退 mock，并在页面上明确标注。
  */
 
 import { api } from '../api/endpoints.js';
-import { isMocked } from '../api/client.js';
 import { getState } from '../state/store.js';
 import {
   ACTION_LABEL,
@@ -215,7 +213,7 @@ function describeDecisionError(error) {
   return error?.message || '审批失败，请稍后重试。';
 }
 
-/** 加载审计时间线（后端未实现时使用与契约一致的 mock 数据）。 */
+/** 加载审计时间线。 */
 async function loadAudit(root, ticket) {
   const container = root.querySelector('[data-audit]');
   if (!container) {
@@ -225,8 +223,7 @@ async function loadAudit(root, ticket) {
   showLoading(container, '正在加载审计时间线…');
 
   try {
-    const entries = await api.getTicketAudit(ticket);
-    const mocked = isMocked(`/tickets/${ticket.id}/audit`);
+    const entries = await api.getTicketAudit(ticket.id);
 
     if (!entries.length) {
       showEmpty(container, '暂无审计记录');
@@ -234,7 +231,6 @@ async function loadAudit(root, ticket) {
     }
 
     container.innerHTML = `
-      ${mocked ? '<p class="notice notice-mock">审计接口尚未由后端实现，当前展示与契约一致的演示数据（已标注 mock）。</p>' : ''}
       <ol class="timeline">
         ${entries.map((entry) => timelineItem(entry)).join('')}
       </ol>`;

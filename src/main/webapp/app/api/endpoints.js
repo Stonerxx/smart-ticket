@@ -1,15 +1,8 @@
 /**
  * API 端点封装，路径与字段严格对齐 src/main/webapp/openapi.yaml。
- * 已实现的接口直接走真实请求；审计与通知接口传入 mock 工厂，
- * 在后端尚未实现（404/501）或网络不可用时自动回退演示数据。
  */
 
 import { request } from './client.js';
-import {
-  markMockNotificationRead,
-  mockAuditForTicket,
-  mockNotifications,
-} from '../mocks/data.js';
 
 export const api = {
   /** POST /api/auth/login */
@@ -54,23 +47,18 @@ export const api = {
     });
   },
 
-  /** GET /api/tickets/{id}/audit（后端未实现时回退 mock） */
-  getTicketAudit(ticket) {
-    return request(`/tickets/${ticket.id}/audit`, {
-      mock: () => mockAuditForTicket(ticket),
-    });
+  /** GET /api/tickets/{id}/audit */
+  getTicketAudit(id) {
+    return request(`/tickets/${id}/audit`);
   },
 
-  /** GET /api/notifications（后端未实现时回退 mock） */
+  /** GET /api/notifications */
   listNotifications() {
-    return request('/notifications', { mock: () => mockNotifications() });
+    return request('/notifications');
   },
 
-  /** POST /api/notifications/{id}/read（后端未实现时回退 mock） */
+  /** POST /api/notifications/{id}/read */
   markNotificationRead(id) {
-    return request(`/notifications/${id}/read`, {
-      method: 'POST',
-      mock: () => markMockNotificationRead(id),
-    });
+    return request(`/notifications/${id}/read`, { method: 'POST' });
   },
 };

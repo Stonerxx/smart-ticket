@@ -125,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 └── README.md
 ```
 
-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计/通知接口、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；Docker/PostgreSQL 和完整 API 测试仍在推进。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
 
 ## 快速开始
 
@@ -143,7 +143,11 @@ mvn clean package
 
 应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。后端已在 WildFly 31.0.1.Final + Java 17 + 本地 H2 数据源下验证；运行前需要在 WildFly 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地 H2 / 最终 PostgreSQL），然后部署 `target/smart-ticket.war`。数据源脚本、Compose 和完整启动说明由部署负责人补充。
 
-当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；审计/通知查询和容器化仍待其他工作包完成。
+当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知，容器化仍待验证。
+
+### 审计与通知联调
+
+使用独立的本地测试实例和演示账号，部署 WAR 后运行 `mvn -Dtest=AuditNotificationIT -Dsmartticket.asyncIT=true test`。默认端口 8080、AI 模式 MOCK。测试会创建并审批两张虚构工单，轮询异步结果。配置和结果见[联调记录](docs/async-verification.md)。
 
 ### AI 评估与验证
 

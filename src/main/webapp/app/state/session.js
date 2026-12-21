@@ -44,7 +44,7 @@ export async function logout() {
   setNotifications([]);
 }
 
-/** 刷新当前用户通知（后端未实现时自动使用 mock 数据）。 */
+/** 刷新当前用户通知。 */
 export async function refreshNotifications() {
   try {
     setNotifications(await api.listNotifications());
