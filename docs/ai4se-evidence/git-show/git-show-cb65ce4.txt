@@ -1,0 +1,1131 @@
+commit cb65ce4bcc0f52261d93fe268c68871a7f8f76fa
+Author: lkkk0216
+Date: 2026-12-21T19:31:19+08:00
+Subject: feat(audit): add asynchronous ticket audits and notifications, remove frontend mock fallback (#12)
+
+
+
+diff --git a/README.md b/README.md
+index 18ee71c..db3c55c 100644
+--- a/README.md
++++ b/README.md
+@@ -125,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预
+ └── README.md
+ ```
+ 
+-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计/通知接口、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
++当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；Docker/PostgreSQL 和完整 API 测试仍在推进。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+ 
+ ## 快速开始
+ 
+@@ -143,7 +143,11 @@ mvn clean package
+ 
+ 应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。后端已在 WildFly 31.0.1.Final + Java 17 + 本地 H2 数据源下验证；运行前需要在 WildFly 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地 H2 / 最终 PostgreSQL），然后部署 `target/smart-ticket.war`。数据源脚本、Compose 和完整启动说明由部署负责人补充。
+ 
+-当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；审计/通知查询和容器化仍待其他工作包完成。
++当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知，容器化仍待验证。
++
++### 审计与通知联调
++
++使用独立的本地测试实例和演示账号，部署 WAR 后运行 `mvn -Dtest=AuditNotificationIT -Dsmartticket.asyncIT=true test`。默认端口 8080、AI 模式 MOCK。测试会创建并审批两张虚构工单，轮询异步结果。配置和结果见[联调记录](docs/async-verification.md)。
+ 
+ ### AI 评估与验证
+ 
+diff --git a/docs/ai-usage-log.md b/docs/ai-usage-log.md
+index 0aa99b1..727f2ec 100644
+--- a/docs/ai-usage-log.md
++++ b/docs/ai-usage-log.md
+@@ -23,7 +23,9 @@
+ | 2026-12-20 | AI 评估设计与实现 | OpenAI Codex（GPT-6） | 根据 Issue #3 和 PR #9 的接口约定，实现 OpenAI 兼容 Provider、mock、结构化输出校验与规则降级。 | 沿用 `AiAssessmentService` 和 `AiAssessment`，由一个 CDI Bean 选择 Provider；使用 Java 17 HttpClient 和 Jakarta JSON-P，默认 mock，超时、缺少配置或返回非法时走规则降级。 | 对照工单模块核对枚举、摘要和建议长度限制及 `aiMode`；补齐 Provider 后编译通过，原有 19 个单元测试通过。 | AI 只提供建议，审批仍由管理员完成；真实调用和降级分别验证。 | 雷凯 |
+ | 2026-12-20 | AI 测试与文档 | OpenAI Codex（GPT-6） | 生成 HTTP 测试替身和异常路径用例，补充 README、架构说明和独立真实调用测试。 | 采用本地 HTTP 替身验证请求与解析，Parsson 仅用于测试；真实调用单独运行，避免日常构建依赖密钥或消耗额度。 | 本机允许回环监听后，`mvn verify` 通过 43 项测试（新增 24 项），覆盖 HTTP 429、响应超时、非法 JSON、缺字段、枚举和长度边界；WAR 未包含测试依赖或密钥文件。 | 本机 JDK 25 使用 Byte Buddy 兼容参数，部署环境仍需联调。 | 雷凯 |
+ | 2026-12-20 | 真实 LLM 调用验证 | OpenAI Codex（GPT-6）、同济大学人工智能服务平台（DeepSeek-V4.1-Flash） | 对照平台 Chat Completions 示例排查 HTTP 403，使用 `smart-ticket-v1` 提示词对虚构 VPN 连接失败工单进行分类、风险评估并生成摘要和建议。 | 保留 TLS 校验，仅在测试 JVM 中将同济域名设为直连；以返回 `LLM` 且通过字段校验作为成功依据。 | `LiveAiIT` 通过，分类 IT_SUPPORT、优先级 MEDIUM、风险 LOW，摘要和建议长度分别为 31、47，见[脱敏调用记录](ai-live-evidence.md)。 | 此次验证在外发脱敏修订前完成，建议内容和部署后的工单详情仍需人工核对。 | 雷凯 |
+-| 2026-12-20 | 代码评审修订 | OpenAI Codex（GPT-6） | 根据雷凯评审意见，修正降级关键词误判，补充业务规则测试，并在调用外部模型前对标题和描述脱敏。 | 采用标题优先、故障语境和否定词判断，区分报销申请与报销系统故障；只处理外发副本，保留原文用于本地规则判断。 | 新增 17 项业务规则和 13 项脱敏相关测试，检查 HTTP 替身收到的请求及调用失败后的风险判断；`mvn verify` 通过 73 项测试，未重复调用真实模型。 | 规则仍可能误判或漏识别未标注的个人信息，需结合更多虚构工单复核。 | 雷凯 |
++| 2026-12-20 | 代码评审修订 | OpenAI Codex（GPT-6） | 根据评审意见，修正降级关键词误判，补充业务规则测试，并在调用外部模型前对标题和描述脱敏。 | 采用标题优先、故障语境和否定词判断，区分报销申请与报销系统故障；只处理外发副本，保留原文用于本地规则判断。 | 新增 17 项业务规则和 13 项脱敏相关测试，检查 HTTP 替身收到的请求及调用失败后的风险判断；`mvn verify` 通过 73 项测试，未重复调用真实模型。 | 规则仍可能误判或漏识别未标注的个人信息，需结合更多虚构工单复核。 | 雷凯 |
++| 2026-12-21 | 异步审计与通知 | OpenAI Codex（GPT-6） | 根据 Issue #4 和后端事件契约，生成审计、通知实体、CDI 异步监听器和三个 REST 接口，补充权限及异步失败测试。 | 审计与通知各用独立事务。按 OpenAPI 限定本人通知，管理员可查全部工单审计；记录固定操作说明，避免复制工单和审批意见中的敏感内容。 | JDK 17 下 `mvn verify` 通过 75 项测试；WildFly 31 + H2 分别验证 mock、缺密钥和连接失败，检查提交、通过、驳回、越权、重复审批和通知已读，见[联调记录](async-verification.md)。 | 权限和失败处理已通过人工评审，修订见下行；PostgreSQL 随容器化联调。 | 雷凯 |
++| 2026-12-21 | 代码评审修订 | OpenAI Codex（GPT-6） | 根据对 Issue #4 的评审，移除审计和通知接口的前端自动 mock 回退，避免隐藏真实请求错误。 | 保留后端 AI 的 MOCK 模式和异步失败仅记日志的处理。列表加载失败时提示重试，已读请求失败时保留未读状态。 | JDK 17 下 `mvn verify` 通过 75 项测试。Chromium 模拟 404、501 和网络中断，验证错误提示、重试与已读操作，见[联调记录](async-verification.md)。 | 本次涉及前端 API 封装和视图，合并前同步前端负责人；PostgreSQL 随容器化验证。 | 雷凯 |
+ 
+ ## 后续必须补齐的记录
+ 
+@@ -47,3 +49,5 @@
+ 形成的决策与负责人：
+ 记录人：
+ ```
++
++相关验证记录：[真实模型调用](ai-live-evidence.md)、[异步审计与通知](async-verification.md)。
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 9cd4ecd..53002bf 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -52,8 +52,8 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
+ | `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 已实现 |
+ | `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 已实现（审计/通知查询不在本包） |
+ | `com.cst3492.ticket.ai` | `AiAssessmentService` 契约；Provider/mock/真实调用/解析/降级实现 | 雷凯 | 已实现，真实服务验证见 AI 使用记录 |
+-| `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 待实现 |
+-| `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 待实现 |
++| `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 已实现 |
++| `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 已实现 |
+ | `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 占位页已创建 |
+ | `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
+ | `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
+@@ -106,7 +106,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
+ - AI 评估失败、超时或未配置密钥时使用规则降级，工单仍进入 `PENDING_APPROVAL`，并在 `aiMode` 中标记 `FALLBACK`；不得因为 AI 失败把工单留在不可操作状态。
+ - 只有 `ADMIN` 可以对 `PENDING_APPROVAL` 工单执行一次 `APPROVE` 或 `REJECT`，同时写入一条 `ApprovalRecord` 和意见。
+ - 对已决定工单再次审批、对非 `PENDING_APPROVAL` 工单审批，均返回 `409 Conflict`，不覆盖原决定。
+-- 员工只能读写自己的工单、审计记录和通知；管理员可以查看全部工单、审计和通知。后端必须做角色和所有权校验，不能只依赖前端隐藏按钮。
++- 员工仅可查看自己的工单及其审计，管理员可查看全部工单及审计。审计由监听器写入。所有角色只能查询和标记本人的通知。后端必须做角色和所有权校验，不能只依赖前端隐藏按钮。
+ - 被驳回的工单在本 MVP 中不可重提；撤回、重开和关闭流程不在范围内。
+ 
+ ### 5.2 校验与错误
+@@ -133,6 +133,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
+ - 事件只携带标量快照：ticketId、actorId、action、title、decision 等，不传递懒加载 JPA 实体。
+ - 已定义的事件类型：`TicketSubmittedEvent(ticketId, actorId, title, aiMode, aiModel, occurredAt)` 和 `TicketDecidedEvent(ticketId, actorId, submitterId, title, decision, comment, decidedAt)`，位于 `ticket.event`。`TicketService` 在事务提交后通过 CDI `fireAsync` 发布；审批事件的 `comment` 和 `decidedAt` 取自持久化的 `ApprovalRecord`（空白意见统一为 `null`）。
+ - 监听器使用 CDI `@ObservesAsync` 独立处理审计和通知；监听器异常写入服务端日志，不回滚已经完成的工单/审批主流程。MVP 不做失败重试队列。
++- 两个监听器分别使用独立事务，按事件中的用户和工单 ID 在事务内取得关联对象。提交与 AI 记录同一事务写入，按事件时间、主键升序展示。通知按时间、主键降序展示，已读操作幂等。异步处理完成前查询可能暂时缺少新记录。
+ 
+ ## 6. REST API 契约（v1）
+ 
+diff --git a/docs/async-verification.md b/docs/async-verification.md
+new file mode 100644
+index 0000000..59b19b2
+--- /dev/null
++++ b/docs/async-verification.md
+@@ -0,0 +1,52 @@
++# 异步审计与站内通知联调记录
++
++2026-12-21，Java 17、WildFly 31.0.1.Final、独立 H2 内存数据源 `java:jboss/datasources/SmartTicketDS`。仅使用本机演示账号与虚构工单。未使用真实 API Key，未调用外部模型。
++
++## 复现
++
++1. 使用 JDK 17 运行 `mvn verify`。本次 75 项通过，含两名管理员分别收到通知、异步监听失败不影响提交结果的单元测试。
++2. 在本机 WildFly 配置上述 H2 数据源，部署 `target/smart-ticket.war` 到根上下文。每次修改环境变量后重启实例。仅在可丢弃的测试库运行，测试会写入工单、审批记录、审计及通知。
++3. 按下表选择场景，替换命令中的 HTTP 端口及预期模式。端口为本次使用的示例。每次运行均使用独立会话，逐张执行提交、重新读取、审批、重复审批和通知已读。
++
++```sh
++mvn -Dtest=AuditNotificationIT -Dsmartticket.asyncIT=true \
++  -Dsmartticket.port=18280 -Dsmartticket.expectedMode=MOCK test
++```
++
++| 场景 | 服务端设置 | HTTP 端口 | 实测模式 | 通过 / 驳回 |
++| --- | --- | --- | --- | --- |
++| 离线模拟 | SMARTTICKET_AI_PROVIDER=mock | 18280 | MOCK | 均通过 |
++| 缺密钥 | openai-compatible，未设置 SMARTTICKET_AI_API_KEY | 18380 | FALLBACK | 均通过 |
++| 连接失败 | openai-compatible，虚构占位密钥，指向本机未监听端口 | 18480 | FALLBACK | 均通过 |
++
++两个降级场景均设 `SMARTTICKET_AI_MODEL=offline` 和 `SMARTTICKET_AI_BASE_URL=http://127.0.0.1:1/v1`。连接失败用不可达端点模拟，未关闭机器网络。
++
++## 核对结果
++
++- 工单创建返回 201、PENDING_APPROVAL。重新查询后模式和五项 AI 字段与创建结果一致。提交者及管理员能看到同一时间线；通过和驳回分别得到三条记录，依次是提交、AI 评估或降级、审批决定。审批时间与持久化记录一致（允许 1 ms 精度差）。
++- 未登录访问三个接口返回 401。另一员工查询审计返回 404，收件箱无其他员工的通知。管理员和其他员工均不能标记提交者的通知，越权返回 404。本人连续两次标记均为 204，再查询已读为真。重复审批返回 409。
++- 本机无头 Chromium 在两个降级实例分别通过页面提交一张额外工单，刷新详情后能看到降级审计；管理员通知中心显示对应工单，已读请求为 204，无前端 mock 回退日志或页面异常。
++- 集成测试文件为 `src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java`。异步落库使用最长 5 秒轮询。以下为本机测试输出节选，顺序同表中三种场景。
++
++```text
++ticket=3 mode=MOCK decision=APPROVE audit=3 inbox=ok ownership=ok
++ticket=4 mode=MOCK decision=REJECT audit=3 inbox=ok ownership=ok
++ticket=1 mode=FALLBACK decision=APPROVE audit=3 inbox=ok ownership=ok
++ticket=2 mode=FALLBACK decision=REJECT audit=3 inbox=ok ownership=ok
++ticket=1 mode=FALLBACK decision=APPROVE audit=3 inbox=ok ownership=ok
++ticket=2 mode=FALLBACK decision=REJECT audit=3 inbox=ok ownership=ok
++```
++
++尚未覆盖 PostgreSQL、服务崩溃后的消息恢复或真实 LLM 与本分支的组合验证。当前 CDI 异步事件没有持久化重试机制，监听失败由发布方记录。
++
++## 2026-12-21 人工评审后的前端回归
++
++重新打包并部署到本机 WildFly 31 / H2，AI 使用 MOCK。以员工账号提交虚构 VPN 工单，用管理员账号查看待审批通知。通过 Playwright 在 Chromium 请求层分别模拟 HTTP 404、HTTP 501 和网络连接中断，不改变服务端数据或系统网络。
++
++| 检查 | 三种故障下的结果 | 恢复真实接口后 |
++| --- | --- | --- |
++| 工单审计 | 显示错误与重试按钮，无虚构时间线 | 点击重试，恢复真实记录 |
++| 通知中心 | 显示错误与重试按钮，无演示通知 | 点击重试，恢复真实列表 |
++| 标记已读 | 提示失败，按钮可用、通知仍未读，无成功提示 | 真实 POST 返回 204，重新加载页面仍为已读 |
++
++未观察到未捕获的页面异常。以上为浏览器专项验证，独立于 Maven 的 75 项测试。
+diff --git a/docs/web-integration.md b/docs/web-integration.md
+index 9a47b6e..ecd8b87 100644
+--- a/docs/web-integration.md
++++ b/docs/web-integration.md
+@@ -86,24 +86,11 @@
+ 
+ `message` 缺失时由 `client.js` 的 `defaultMessage()` 按状态码兜底，因此后端新增错误码不会导致空提示。所有列表与详情区域都有加载态、空状态和错误态三种展示。
+ 
+-## 6. mock 回退机制
++## 6. 审计与通知的错误处理
+ 
+-后端仍有 3 个接口未实现（审计、通知列表、通知已读），前端按契约做了自动回退，避免接口缺失导致白屏。
++审计时间线、通知列表和已读操作直接请求服务端。列表请求返回 404、501 或网络失败时显示错误和重试按钮，不生成记录。仅成功取得空数组时显示空状态。标记已读失败时保留未读状态，提示错误并恢复按钮；成功后重新查询通知并同步未读数。401 沿用全局登录失效处理。
+ 
+-触发条件（二者之一）：
+-
+-1. 请求携带了 mock 工厂，且响应状态为 `404` 或 `501`；
+-2. 请求携带了 mock 工厂，且网络不可用（`fetch` 抛错）。
+-
+-具体行为：
+-
+-- mock 工厂只在 `endpoints.js` 中为上述 3 个接口配置，其余 7 个接口没有 mock，失败即按真实错误处理。
+-- 一旦回退，路径记入 `mockedPaths`，可通过 `isMocked(path)` 查询。
+-- 控制台打印 `[mock] <path> 回退到演示数据（原因：HTTP 404/网络不可用）。后端接口就绪后会自动使用真实数据。`
+-- 页面在审计时间线、通知中心顶部显示「演示数据（已标注 mock）」提示条。
+-- 审计 mock 由当前工单的真实状态推导（提交 → AI 评估/降级 → 审批），不是伪造的独立数据；通知 mock 为 3 条固定演示记录。
+-
+-切换到真实数据的唯一条件是后端实现对应接口并返回 2xx：前端代码无需改动。确认后端就绪并验证通过后，删除 `endpoints.js` 中对应 `mock` 工厂与 `app/mocks/data.js` 即可，`client.js` 与视图层的 `isMocked` 判断可一并清理。
++后端 AI 的 `MOCK` 与 `FALLBACK` 仍由工单响应中的 `aiMode` 标识。异步落库可能稍晚，必要时刷新页面核对。
+ 
+ ## 7. 与真实后端联调
+ 
+@@ -113,7 +100,7 @@
+ 4. 用 `employee / employee123` 登录，提交一张工单，确认详情页 `aiMode` 显示正确。
+ 5. 用 `admin / admin123` 登录，在待审批队列处理该工单，填写审批意见。
+ 6. 回到 `employee`，检查状态、通知与审计时间线。
+-7. 打开浏览器控制台，确认只有审计与通知两个路径出现 `[mock]` 日志，且无未捕获异常。
++7. 打开浏览器控制台，确认审计和通知查询返回 200，标记已读返回 204。异步记录若尚未出现，稍后刷新核对。
+ 
+ 联调检查清单：
+ 
+diff --git a/src/main/java/com/cst3492/ticket/audit/AuditAction.java b/src/main/java/com/cst3492/ticket/audit/AuditAction.java
+new file mode 100644
+index 0000000..9c3bb1f
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/audit/AuditAction.java
+@@ -0,0 +1,5 @@
++package com.cst3492.ticket.audit;
++
++public enum AuditAction {
++    TICKET_SUBMITTED, AI_ASSESSED, AI_FALLBACK, APPROVED, REJECTED
++}
+diff --git a/src/main/java/com/cst3492/ticket/audit/AuditLog.java b/src/main/java/com/cst3492/ticket/audit/AuditLog.java
+new file mode 100644
+index 0000000..31f6cf5
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/audit/AuditLog.java
+@@ -0,0 +1,64 @@
++package com.cst3492.ticket.audit;
++
++import com.cst3492.ticket.auth.User;
++import com.cst3492.ticket.auth.UserView;
++import com.cst3492.ticket.ticket.Ticket;
++import jakarta.persistence.*;
++
++import java.time.Instant;
++
++@Entity
++@Table(name = "audit_logs", indexes = @Index(columnList = "ticket_id, created_at"))
++public class AuditLog {
++    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @ManyToOne(fetch = FetchType.LAZY, optional = false)
++    @JoinColumn(name = "ticket_id", nullable = false)
++    private Ticket ticket;
++
++    @ManyToOne(fetch = FetchType.LAZY, optional = false)
++    @JoinColumn(name = "actor_id", nullable = false)
++    private User actor;
++
++    @Enumerated(EnumType.STRING)
++    @Column(nullable = false, length = 32)
++    private AuditAction action;
++
++    @Column(nullable = false)
++    private String detail;
++
++    @Column(name = "created_at", nullable = false)
++    private Instant createdAt;
++
++    protected AuditLog() {
++    }
++
++    AuditLog(Ticket ticket, User actor, AuditAction action, String detail, Instant createdAt) {
++        this.ticket = ticket;
++        this.actor = actor;
++        this.action = action;
++        this.detail = detail;
++        this.createdAt = createdAt;
++    }
++
++    public static class Entry {
++        public long id;
++        public long ticketId;
++        public UserView actor;
++        public AuditAction action;
++        public String detail;
++        public String createdAt;
++    }
++
++    Entry toEntry() {
++        Entry entry = new Entry();
++        entry.id = id;
++        entry.ticketId = ticket.getId();
++        entry.actor = UserView.from(actor);
++        entry.action = action;
++        entry.detail = detail;
++        entry.createdAt = createdAt.toString();
++        return entry;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/audit/AuditResource.java b/src/main/java/com/cst3492/ticket/audit/AuditResource.java
+new file mode 100644
+index 0000000..c3d511c
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/audit/AuditResource.java
+@@ -0,0 +1,27 @@
++package com.cst3492.ticket.audit;
++
++import com.cst3492.ticket.auth.AuthenticationSupport;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.PathParam;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.MediaType;
++
++import java.util.List;
++
++@Path("/tickets/{id}/audit")
++@RequestScoped
++@Produces(MediaType.APPLICATION_JSON)
++public class AuditResource {
++    @Inject
++    private AuditService service;
++
++    @GET
++    public List<AuditLog.Entry> timeline(@PathParam("id") long id, @Context HttpServletRequest request) {
++        return service.timeline(AuthenticationSupport.requireUser(request), id);
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/audit/AuditService.java b/src/main/java/com/cst3492/ticket/audit/AuditService.java
+new file mode 100644
+index 0000000..07836cd
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/audit/AuditService.java
+@@ -0,0 +1,58 @@
++package com.cst3492.ticket.audit;
++
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.auth.SessionUser;
++import com.cst3492.ticket.auth.User;
++import com.cst3492.ticket.common.ApiException;
++import com.cst3492.ticket.ticket.AiMode;
++import com.cst3492.ticket.ticket.Decision;
++import com.cst3492.ticket.ticket.Ticket;
++import com.cst3492.ticket.ticket.event.TicketDecidedEvent;
++import com.cst3492.ticket.ticket.event.TicketSubmittedEvent;
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.enterprise.event.ObservesAsync;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.PersistenceContext;
++import jakarta.transaction.Transactional;
++import jakarta.ws.rs.core.Response;
++
++import java.util.List;
++
++import static jakarta.transaction.Transactional.TxType.REQUIRES_NEW;
++
++@ApplicationScoped
++public class AuditService {
++    @PersistenceContext(unitName = "smartticketPU")
++    private EntityManager em;
++
++    @Transactional(REQUIRES_NEW)
++    public void submitted(@ObservesAsync TicketSubmittedEvent event) {
++        Ticket ticket = em.getReference(Ticket.class, event.ticketId());
++        User actor = em.getReference(User.class, event.actorId());
++        em.persist(new AuditLog(ticket, actor, AuditAction.TICKET_SUBMITTED, "员工提交工单", event.occurredAt()));
++        boolean fallback = event.aiMode() == AiMode.FALLBACK;
++        em.persist(new AuditLog(ticket, actor, fallback ? AuditAction.AI_FALLBACK : AuditAction.AI_ASSESSED,
++                fallback ? "AI 评估已降级，需人工复核" : "已完成辅助评估（" + event.aiMode() + "）",
++                event.occurredAt()));
++    }
++
++    @Transactional(REQUIRES_NEW)
++    public void decided(@ObservesAsync TicketDecidedEvent event) {
++        boolean approved = event.decision() == Decision.APPROVE;
++        em.persist(new AuditLog(em.getReference(Ticket.class, event.ticketId()),
++                em.getReference(User.class, event.actorId()),
++                approved ? AuditAction.APPROVED : AuditAction.REJECTED,
++                approved ? "管理员已通过申请" : "管理员已驳回申请", event.decidedAt()));
++    }
++
++    @Transactional
++    public List<AuditLog.Entry> timeline(SessionUser actor, long ticketId) {
++        Ticket ticket = em.find(Ticket.class, ticketId);
++        if (ticket == null || (actor.role() != Role.ADMIN && ticket.getSubmittedBy().getId() != actor.id())) {
++            throw new ApiException(Response.Status.NOT_FOUND, "TICKET_NOT_FOUND", "Ticket not found.");
++        }
++        return em.createQuery("SELECT a FROM AuditLog a JOIN FETCH a.actor WHERE a.ticket.id = :id "
++                        + "ORDER BY a.createdAt ASC, a.id ASC", AuditLog.class)
++                .setParameter("id", ticketId).getResultList().stream().map(AuditLog::toEntry).toList();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/notification/Notification.java b/src/main/java/com/cst3492/ticket/notification/Notification.java
+new file mode 100644
+index 0000000..0b6971a
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/notification/Notification.java
+@@ -0,0 +1,71 @@
++package com.cst3492.ticket.notification;
++
++import com.cst3492.ticket.auth.User;
++import com.cst3492.ticket.ticket.Ticket;
++import jakarta.persistence.*;
++
++import java.time.Instant;
++
++@Entity
++@Table(name = "notifications", indexes = @Index(columnList = "recipient_id, created_at"))
++public class Notification {
++    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @ManyToOne(fetch = FetchType.LAZY, optional = false)
++    @JoinColumn(name = "recipient_id", nullable = false)
++    private User recipient;
++
++    @ManyToOne(fetch = FetchType.LAZY, optional = false)
++    @JoinColumn(name = "ticket_id", nullable = false)
++    private Ticket ticket;
++
++    @Column(nullable = false)
++    private String message;
++
++    @Column(name = "is_read", nullable = false)
++    private boolean read;
++
++    @Column(name = "created_at", nullable = false)
++    private Instant createdAt;
++
++    protected Notification() {
++    }
++
++    Notification(User recipient, Ticket ticket, String message, Instant createdAt) {
++        this.recipient = recipient;
++        this.ticket = ticket;
++        this.message = message;
++        this.createdAt = createdAt;
++    }
++
++    User recipient() {
++        return recipient;
++    }
++
++    String message() {
++        return message;
++    }
++
++    void markRead() {
++        read = true;
++    }
++
++    public static class View {
++        public long id;
++        public long ticketId;
++        public String message;
++        public boolean read;
++        public String createdAt;
++    }
++
++    View toView() {
++        View view = new View();
++        view.id = id;
++        view.ticketId = ticket.getId();
++        view.message = message;
++        view.read = read;
++        view.createdAt = createdAt.toString();
++        return view;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/notification/NotificationResource.java b/src/main/java/com/cst3492/ticket/notification/NotificationResource.java
+new file mode 100644
+index 0000000..d2f055d
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/notification/NotificationResource.java
+@@ -0,0 +1,36 @@
++package com.cst3492.ticket.notification;
++
++import com.cst3492.ticket.auth.AuthenticationSupport;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.PathParam;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++
++import java.util.List;
++
++@Path("/notifications")
++@RequestScoped
++@Produces(MediaType.APPLICATION_JSON)
++public class NotificationResource {
++    @Inject
++    private NotificationService service;
++
++    @GET
++    public List<Notification.View> list(@Context HttpServletRequest request) {
++        return service.list(AuthenticationSupport.requireUser(request));
++    }
++
++    @POST
++    @Path("/{id}/read")
++    public Response markRead(@PathParam("id") long id, @Context HttpServletRequest request) {
++        service.markRead(AuthenticationSupport.requireUser(request), id);
++        return Response.noContent().build();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/notification/NotificationService.java b/src/main/java/com/cst3492/ticket/notification/NotificationService.java
+new file mode 100644
+index 0000000..4de7b52
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/notification/NotificationService.java
+@@ -0,0 +1,61 @@
++package com.cst3492.ticket.notification;
++
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.auth.SessionUser;
++import com.cst3492.ticket.auth.User;
++import com.cst3492.ticket.common.ApiException;
++import com.cst3492.ticket.ticket.Decision;
++import com.cst3492.ticket.ticket.Ticket;
++import com.cst3492.ticket.ticket.event.TicketDecidedEvent;
++import com.cst3492.ticket.ticket.event.TicketSubmittedEvent;
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.enterprise.event.ObservesAsync;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.PersistenceContext;
++import jakarta.transaction.Transactional;
++import jakarta.ws.rs.core.Response;
++
++import java.util.List;
++
++import static jakarta.transaction.Transactional.TxType.REQUIRES_NEW;
++
++@ApplicationScoped
++public class NotificationService {
++    @PersistenceContext(unitName = "smartticketPU")
++    private EntityManager em;
++
++    @Transactional(REQUIRES_NEW)
++    public void submitted(@ObservesAsync TicketSubmittedEvent event) {
++        Ticket ticket = em.getReference(Ticket.class, event.ticketId());
++        List<User> admins = em.createQuery("SELECT u FROM User u WHERE u.role = :role", User.class)
++                .setParameter("role", Role.ADMIN).getResultList();
++        for (User admin : admins) {
++            em.persist(new Notification(admin, ticket, "工单 #" + event.ticketId() + " 等待审批", event.occurredAt()));
++        }
++    }
++
++    @Transactional(REQUIRES_NEW)
++    public void decided(@ObservesAsync TicketDecidedEvent event) {
++        String result = event.decision() == Decision.APPROVE ? "已通过" : "已驳回";
++        em.persist(new Notification(em.getReference(User.class, event.submitterId()),
++                em.getReference(Ticket.class, event.ticketId()),
++                "你的工单 #" + event.ticketId() + " " + result, event.decidedAt()));
++    }
++
++    @Transactional
++    public List<Notification.View> list(SessionUser actor) {
++        return em.createQuery("SELECT n FROM Notification n WHERE n.recipient.id = :owner "
++                        + "ORDER BY n.createdAt DESC, n.id DESC", Notification.class)
++                .setParameter("owner", actor.id()).getResultList().stream().map(Notification::toView).toList();
++    }
++
++    @Transactional
++    public void markRead(SessionUser actor, long id) {
++        Notification notification = em.createQuery("SELECT n FROM Notification n "
++                        + "WHERE n.id = :id AND n.recipient.id = :owner", Notification.class)
++                .setParameter("id", id).setParameter("owner", actor.id()).getResultList().stream().findFirst()
++                .orElseThrow(() -> new ApiException(Response.Status.NOT_FOUND,
++                        "NOTIFICATION_NOT_FOUND", "Notification not found."));
++        notification.markRead();
++    }
++}
+diff --git a/src/main/webapp/app/api/client.js b/src/main/webapp/app/api/client.js
+index c2384e7..bf94f67 100644
+--- a/src/main/webapp/app/api/client.js
++++ b/src/main/webapp/app/api/client.js
+@@ -2,15 +2,10 @@
+  * 同源 fetch 封装。
+  * - 统一携带 Session Cookie（credentials: 'include'），不做 CORS 配置；
+  * - 统一解析后端 ApiError 结构 { code, message, fieldErrors }；
+- * - 对尚未由后端实现的接口，在 404/501 或网络不可用时按调用方配置回退 mock 数据，
+- *   保证页面不会因接口缺失而白屏，并在控制台明确标注 [mock]。
+  */
+ 
+ const API_BASE = '/api';
+ 
+-/** 记录本次会话中实际回退过 mock 的接口路径，供视图提示使用。 */
+-const mockedPaths = new Set();
+-
+ /**
+  * 统一的 API 错误类型，保留 HTTP 状态、业务错误码与字段级错误。
+  */
+@@ -24,15 +19,6 @@ export class ApiError extends Error {
+   }
+ }
+ 
+-/**
+- * 判断某个接口路径是否已经回退到了 mock 数据。
+- * @param {string} path 以 / 开头的 API 路径
+- * @returns {boolean}
+- */
+-export function isMocked(path) {
+-  return mockedPaths.has(path);
+-}
+-
+ /**
+  * 根据状态码给出兜底提示文案（后端未返回 message 时使用）。
+  */
+@@ -59,12 +45,11 @@ function defaultMessage(status) {
+  * @param {object} [options]
+  * @param {string} [options.method] HTTP 方法，默认 GET
+  * @param {object} [options.body] JSON 请求体
+- * @param {() => any} [options.mock] mock 工厂，仅在接口 404/501 或网络不可用时调用
+  * @param {boolean} [options.skipAuthEvent] 为 true 时 401 不触发全局登录失效事件
+  * @returns {Promise<any>} 解析后的响应体；204 返回 null
+  */
+ export async function request(path, options = {}) {
+-  const { method = 'GET', body, mock, skipAuthEvent = false } = options;
++  const { method = 'GET', body, skipAuthEvent = false } = options;
+ 
+   let response;
+   try {
+@@ -74,10 +59,7 @@ export async function request(path, options = {}) {
+       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+       body: body === undefined ? undefined : JSON.stringify(body),
+     });
+-  } catch (cause) {
+-    if (mock) {
+-      return useMock(path, '网络不可用', mock);
+-    }
++  } catch {
+     throw new ApiError({
+       status: 0,
+       code: 'NETWORK_ERROR',
+@@ -85,11 +67,6 @@ export async function request(path, options = {}) {
+     });
+   }
+ 
+-  // 后端尚未实现的接口：按约定自动回退 mock，而不是把 404 抛给页面。
+-  if (mock && (response.status === 404 || response.status === 501)) {
+-    return useMock(path, `HTTP ${response.status}`, mock);
+-  }
+-
+   if (response.status === 204) {
+     return null;
+   }
+@@ -116,12 +93,3 @@ export async function request(path, options = {}) {
+ 
+   return data;
+ }
+-
+-/**
+- * 执行 mock 回退并打印明确日志，便于演示时区分真实数据与演示数据。
+- */
+-function useMock(path, reason, factory) {
+-  mockedPaths.add(path);
+-  console.warn(`[mock] ${path} 回退到演示数据（原因：${reason}）。后端接口就绪后会自动使用真实数据。`);
+-  return factory();
+-}
+diff --git a/src/main/webapp/app/api/endpoints.js b/src/main/webapp/app/api/endpoints.js
+index 9f6c737..bb9000d 100644
+--- a/src/main/webapp/app/api/endpoints.js
++++ b/src/main/webapp/app/api/endpoints.js
+@@ -1,15 +1,8 @@
+ /**
+  * API 端点封装，路径与字段严格对齐 src/main/webapp/openapi.yaml。
+- * 已实现的接口直接走真实请求；审计与通知接口传入 mock 工厂，
+- * 在后端尚未实现（404/501）或网络不可用时自动回退演示数据。
+  */
+ 
+ import { request } from './client.js';
+-import {
+-  markMockNotificationRead,
+-  mockAuditForTicket,
+-  mockNotifications,
+-} from '../mocks/data.js';
+ 
+ export const api = {
+   /** POST /api/auth/login */
+@@ -54,23 +47,18 @@ export const api = {
+     });
+   },
+ 
+-  /** GET /api/tickets/{id}/audit（后端未实现时回退 mock） */
+-  getTicketAudit(ticket) {
+-    return request(`/tickets/${ticket.id}/audit`, {
+-      mock: () => mockAuditForTicket(ticket),
+-    });
++  /** GET /api/tickets/{id}/audit */
++  getTicketAudit(id) {
++    return request(`/tickets/${id}/audit`);
+   },
+ 
+-  /** GET /api/notifications（后端未实现时回退 mock） */
++  /** GET /api/notifications */
+   listNotifications() {
+-    return request('/notifications', { mock: () => mockNotifications() });
++    return request('/notifications');
+   },
+ 
+-  /** POST /api/notifications/{id}/read（后端未实现时回退 mock） */
++  /** POST /api/notifications/{id}/read */
+   markNotificationRead(id) {
+-    return request(`/notifications/${id}/read`, {
+-      method: 'POST',
+-      mock: () => markMockNotificationRead(id),
+-    });
++    return request(`/notifications/${id}/read`, { method: 'POST' });
+   },
+ };
+diff --git a/src/main/webapp/app/mocks/data.js b/src/main/webapp/app/mocks/data.js
+deleted file mode 100644
+index 620a898..0000000
+--- a/src/main/webapp/app/mocks/data.js
++++ /dev/null
+@@ -1,119 +0,0 @@
+-/**
+- * 审计与通知接口尚未由后端实现（属于 AI/质量工作包）。
+- * 这里提供与 openapi.yaml 契约一致的演示数据，仅在真实接口返回 404/501
+- * 或网络不可用时由 api/client.js 调用，调用处会在控制台打印 [mock] 日志。
+- */
+-
+-const BASE_TIME = Date.now();
+-
+-/** 生成相对当前时间的 ISO 时间字符串。 */
+-function iso(offsetMs = 0) {
+-  return new Date(BASE_TIME + offsetMs).toISOString();
+-}
+-
+-/** 深拷贝，避免视图修改共享的 mock 状态。 */
+-function clone(value) {
+-  return JSON.parse(JSON.stringify(value));
+-}
+-
+-const notifications = [
+-  {
+-    id: 1,
+-    ticketId: 0,
+-    message: '【演示数据】新工单《VPN 无法连接》等待审批。',
+-    read: false,
+-    createdAt: iso(-5 * 60 * 1000),
+-  },
+-  {
+-    id: 2,
+-    ticketId: 0,
+-    message: '【演示数据】您的工单《差旅报销单提交》已通过审批。',
+-    read: false,
+-    createdAt: iso(-60 * 60 * 1000),
+-  },
+-  {
+-    id: 3,
+-    ticketId: 0,
+-    message: '【演示数据】AI 评估服务不可用，已降级为规则模式。',
+-    read: true,
+-    createdAt: iso(-26 * 60 * 60 * 1000),
+-  },
+-];
+-
+-/**
+- * 返回通知列表（按创建时间倒序），与 GET /api/notifications 的结构一致。
+- */
+-export function mockNotifications() {
+-  return clone(notifications).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+-}
+-
+-/**
+- * 模拟标记通知已读，对应 POST /api/notifications/{id}/read。
+- * @param {number|string} id 通知 ID
+- * @returns {null} 契约返回 204，无响应体
+- */
+-export function markMockNotificationRead(id) {
+-  const target = notifications.find((item) => item.id === Number(id));
+-  if (target) {
+-    target.read = true;
+-  }
+-  return null;
+-}
+-
+-/**
+- * 根据真实工单详情推导审计时间线，对应 GET /api/tickets/{id}/audit。
+- * 使用已获取的工单数据合成事件，保证演示时时间线内容与工单状态一致。
+- * @param {object} ticket TicketDetail
+- * @returns {Array<object>} AuditLogEntry 列表（时间正序）
+- */
+-export function mockAuditForTicket(ticket) {
+-  if (!ticket) {
+-    return [];
+-  }
+-
+-  const submitter = ticket.submittedBy || {
+-    id: 0,
+-    username: 'employee',
+-    displayName: '提交人',
+-    role: 'EMPLOYEE',
+-  };
+-
+-  const entries = [
+-    {
+-      id: 1,
+-      ticketId: ticket.id,
+-      action: 'TICKET_SUBMITTED',
+-      actor: submitter,
+-      detail: `提交工单《${ticket.title}》。`,
+-      createdAt: ticket.createdAt,
+-    },
+-    {
+-      id: 2,
+-      ticketId: ticket.id,
+-      action: ticket.aiMode === 'FALLBACK' ? 'AI_FALLBACK' : 'AI_ASSESSED',
+-      actor: submitter,
+-      detail:
+-        ticket.aiMode === 'FALLBACK'
+-          ? 'AI 评估不可用，已使用规则降级结果，工单继续进入审批队列。'
+-          : 'AI 已生成分类、优先级、风险等级、摘要与处理建议。',
+-      createdAt: ticket.updatedAt || ticket.createdAt,
+-    },
+-  ];
+-
+-  if (ticket.approval) {
+-    entries.push({
+-      id: 3,
+-      ticketId: ticket.id,
+-      action: ticket.approval.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+-      actor: ticket.approval.reviewer,
+-      detail: ticket.approval.comment
+-        ? `审批意见：${ticket.approval.comment}`
+-        : ticket.approval.decision === 'APPROVE'
+-          ? '管理员通过审批。'
+-          : '管理员驳回工单。',
+-      createdAt: ticket.approval.createdAt,
+-    });
+-  }
+-
+-  return entries;
+-}
+diff --git a/src/main/webapp/app/state/session.js b/src/main/webapp/app/state/session.js
+index 1ebac61..f0f42b9 100644
+--- a/src/main/webapp/app/state/session.js
++++ b/src/main/webapp/app/state/session.js
+@@ -44,7 +44,7 @@ export async function logout() {
+   setNotifications([]);
+ }
+ 
+-/** 刷新当前用户通知（后端未实现时自动使用 mock 数据）。 */
++/** 刷新当前用户通知。 */
+ export async function refreshNotifications() {
+   try {
+     setNotifications(await api.listNotifications());
+diff --git a/src/main/webapp/app/styles/app.css b/src/main/webapp/app/styles/app.css
+index 2897669..8099d53 100644
+--- a/src/main/webapp/app/styles/app.css
++++ b/src/main/webapp/app/styles/app.css
+@@ -710,12 +710,6 @@ h3 {
+   color: #92400e;
+ }
+ 
+-.notice-mock {
+-  border: 1px dashed var(--warn);
+-  background: var(--warn-soft);
+-  color: #92400e;
+-}
+-
+ /* ---------- 状态块 ---------- */
+ 
+ .state-block {
+diff --git a/src/main/webapp/app/views/notifications.js b/src/main/webapp/app/views/notifications.js
+index c390894..b5d7546 100644
+--- a/src/main/webapp/app/views/notifications.js
++++ b/src/main/webapp/app/views/notifications.js
+@@ -1,11 +1,9 @@
+ /**
+  * 通知中心：展示当前用户通知，支持标记已读。
+- * 通知接口尚未实现时自动回退 mock，并在页面上明确标注。
+  */
+ 
+ import { api } from '../api/endpoints.js';
+-import { isMocked } from '../api/client.js';
+-import { refreshNotifications } from '../state/session.js';
++import { setNotifications } from '../state/store.js';
+ import {
+   escapeHtml,
+   formatDateTime,
+@@ -40,7 +38,8 @@ async function load(root) {
+ 
+   try {
+     const items = await api.listNotifications();
+-    const mocked = isMocked('/notifications');
++    if (!container.isConnected) return;
++    setNotifications(items);
+ 
+     if (!items.length) {
+       showEmpty(container, '暂无通知', '提交或审批工单后会产生通知。');
+@@ -48,7 +47,6 @@ async function load(root) {
+     }
+ 
+     container.innerHTML = `
+-      ${mocked ? '<p class="notice notice-mock">通知接口尚未由后端实现，当前展示演示数据（已标注 mock）。</p>' : ''}
+       <ul class="notice-list">
+         ${items.map((item) => noticeItem(item)).join('')}
+       </ul>`;
+@@ -59,7 +57,7 @@ async function load(root) {
+         button.disabled = true;
+         try {
+           await api.markNotificationRead(id);
+-          await refreshNotifications();
++          if (!container.isConnected) return;
+           toast('已标记为已读。', 'success');
+           await load(root);
+         } catch (error) {
+diff --git a/src/main/webapp/app/views/ticket-detail.js b/src/main/webapp/app/views/ticket-detail.js
+index 2447ba9..e02f80b 100644
+--- a/src/main/webapp/app/views/ticket-detail.js
++++ b/src/main/webapp/app/views/ticket-detail.js
+@@ -1,10 +1,8 @@
+ /**
+  * 工单详情：工单信息、AI 评估结果、人工审批面板与审计时间线。
+- * 审计接口未实现时自动回退 mock，并在页面上明确标注。
+  */
+ 
+ import { api } from '../api/endpoints.js';
+-import { isMocked } from '../api/client.js';
+ import { getState } from '../state/store.js';
+ import {
+   ACTION_LABEL,
+@@ -215,7 +213,7 @@ function describeDecisionError(error) {
+   return error?.message || '审批失败，请稍后重试。';
+ }
+ 
+-/** 加载审计时间线（后端未实现时使用与契约一致的 mock 数据）。 */
++/** 加载审计时间线。 */
+ async function loadAudit(root, ticket) {
+   const container = root.querySelector('[data-audit]');
+   if (!container) {
+@@ -225,8 +223,7 @@ async function loadAudit(root, ticket) {
+   showLoading(container, '正在加载审计时间线…');
+ 
+   try {
+-    const entries = await api.getTicketAudit(ticket);
+-    const mocked = isMocked(`/tickets/${ticket.id}/audit`);
++    const entries = await api.getTicketAudit(ticket.id);
+ 
+     if (!entries.length) {
+       showEmpty(container, '暂无审计记录');
+@@ -234,7 +231,6 @@ async function loadAudit(root, ticket) {
+     }
+ 
+     container.innerHTML = `
+-      ${mocked ? '<p class="notice notice-mock">审计接口尚未由后端实现，当前展示与契约一致的演示数据（已标注 mock）。</p>' : ''}
+       <ol class="timeline">
+         ${entries.map((entry) => timelineItem(entry)).join('')}
+       </ol>`;
+diff --git a/src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java b/src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java
+new file mode 100644
+index 0000000..e9c1290
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java
+@@ -0,0 +1,124 @@
++package com.cst3492.ticket.audit;
++
++import jakarta.json.Json;
++import jakarta.json.JsonArray;
++import jakarta.json.JsonObject;
++import jakarta.json.JsonValue;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
++
++import java.io.StringReader;
++import java.net.CookieManager;
++import java.net.URI;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.time.Instant;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++/** Opt in against a disposable local WildFly instance with the README demo accounts. */
++@EnabledIfSystemProperty(named = "smartticket.asyncIT", matches = "true")
++class AuditNotificationIT {
++    private static final String API = "http://127.0.0.1:" + Integer.getInteger("smartticket.port", 8080) + "/api";
++
++    private static HttpClient session() {
++        return HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
++    }
++
++    private static JsonValue call(HttpClient client, String path, JsonObject payload, int status) throws Exception {
++        var request = HttpRequest.newBuilder(URI.create(API + path)).timeout(java.time.Duration.ofSeconds(5));
++        if (payload != null) {
++            request.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(payload.toString()));
++        }
++        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
++        assertEquals(status, response.statusCode(), path);
++        if (status >= 400 || status == 204) return JsonValue.NULL;
++        try (var reader = Json.createReader(new StringReader(response.body()))) {
++            return reader.readValue();
++        }
++    }
++
++    private static HttpClient login(String username) throws Exception {
++        var client = session();
++        call(client, "/auth/login", Json.createObjectBuilder().add("username", username)
++                .add("password", username.equals("admin") ? "admin123" : "employee123").build(), 200);
++        return client;
++    }
++
++    private static JsonArray await(HttpClient client, String path, long ticket, int count) throws Exception {
++        long deadline = System.nanoTime() + 5_000_000_000L;
++        do {
++            var rows = call(client, path, null, 200).asJsonArray();
++            var matches = Json.createArrayBuilder();
++            for (JsonObject row : rows.getValuesAs(JsonObject.class)) {
++                if (row.getJsonNumber("ticketId").longValue() == ticket) matches.add(row);
++            }
++            var result = matches.build();
++            if (result.size() >= count) {
++                assertEquals(count, result.size(), path);
++                return result;
++            }
++            Thread.sleep(100);
++        } while (System.nanoTime() < deadline);
++        return fail("Timeout waiting for " + path);
++    }
++
++    @Test
++    void submissionDecisionTimelineAndInboxIsolation() throws Exception {
++        var guest = session();
++        call(guest, "/notifications", null, 401);
++        call(guest, "/tickets/1/audit", null, 401);
++        call(guest, "/notifications/1/read", JsonValue.EMPTY_JSON_OBJECT, 401);
++        var owner = login("employee");
++        var other = login("employee2");
++        var admin = login("admin");
++        for (String decision : new String[]{"APPROVE", "REJECT"}) {
++            var ticket = call(owner, "/tickets", Json.createObjectBuilder()
++                    .add("title", "VPN demo").add("description", "Fictional connection issue").build(), 201)
++                    .asJsonObject();
++            long id = ticket.getJsonNumber("id").longValue();
++            String path = "/tickets/" + id;
++            assertEquals(System.getProperty("smartticket.expectedMode", "MOCK"), ticket.getString("aiMode"));
++            assertEquals("PENDING_APPROVAL", ticket.getString("status"));
++            var stored = call(owner, path, null, 200).asJsonObject();
++            for (String key : new String[]{"aiMode", "category", "priority", "riskLevel", "summary", "suggestion"}) {
++                assertFalse(stored.getString(key).isBlank());
++                assertEquals(ticket.getString(key), stored.getString(key));
++            }
++            call(other, path + "/audit", null, 404);
++            var submitted = await(admin, path + "/audit", id, 2);
++            assertEquals("TICKET_SUBMITTED", submitted.getJsonObject(0).getString("action"));
++            assertEquals(ticket.getString("aiMode").equals("FALLBACK") ? "AI_FALLBACK" : "AI_ASSESSED",
++                    submitted.getJsonObject(1).getString("action"));
++            var pending = await(admin, "/notifications", id, 1).getJsonObject(0);
++            assertFalse(pending.getBoolean("read"));
++            call(owner, "/notifications/" + pending.getInt("id") + "/read", JsonValue.EMPTY_JSON_OBJECT, 404);
++            var body = Json.createObjectBuilder().add("decision", decision).add("comment", "private-demo").build();
++            var decided = call(admin, path + "/decision", body, 200).asJsonObject();
++            call(admin, path + "/decision", body, 409);
++            var timeline = await(owner, path + "/audit", id, 3);
++            assertEquals(timeline, await(admin, path + "/audit", id, 3));
++            var last = timeline.getJsonObject(2);
++            assertEquals(decision.equals("APPROVE") ? "APPROVED" : "REJECTED", last.getString("action"));
++            assertEquals("admin", last.getJsonObject("actor").getString("username"));
++            assertFalse(timeline.toString().contains("private-demo"));
++            assertFalse(timeline.toString().contains("passwordHash"));
++            assertTrue(Math.abs(java.time.Duration.between(Instant.parse(last.getString("createdAt")),
++                    Instant.parse(decided.getJsonObject("approval").getString("createdAt"))).toMillis()) <= 1);
++            var message = await(owner, "/notifications", id, 1).getJsonObject(0);
++            assertFalse(message.getBoolean("read"));
++            assertTrue(message.getString("message").contains(decision.equals("APPROVE") ? "通过" : "驳回"));
++            String read = "/notifications/" + message.getInt("id") + "/read";
++            call(other, read, JsonValue.EMPTY_JSON_OBJECT, 404);
++            call(admin, read, JsonValue.EMPTY_JSON_OBJECT, 404);
++            assertTrue(call(other, "/notifications", null, 200).asJsonArray().stream()
++                    .noneMatch(n -> n.asJsonObject().getInt("ticketId") == id));
++            call(owner, read, JsonValue.EMPTY_JSON_OBJECT, 204);
++            call(owner, read, JsonValue.EMPTY_JSON_OBJECT, 204);
++            assertTrue(await(owner, "/notifications", id, 1).getJsonObject(0).getBoolean("read"));
++            System.out.printf("ticket=%d mode=%s decision=%s audit=3 inbox=ok ownership=ok%n",
++                    id, ticket.getString("aiMode"), decision);
++        }
++    }
++}
+diff --git a/src/test/java/com/cst3492/ticket/notification/NotificationServiceTest.java b/src/test/java/com/cst3492/ticket/notification/NotificationServiceTest.java
+new file mode 100644
+index 0000000..e4ee2b1
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/notification/NotificationServiceTest.java
+@@ -0,0 +1,44 @@
++package com.cst3492.ticket.notification;
++
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.auth.User;
++import com.cst3492.ticket.ticket.AiMode;
++import com.cst3492.ticket.ticket.Ticket;
++import com.cst3492.ticket.ticket.event.TicketSubmittedEvent;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.TypedQuery;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.mockito.ArgumentCaptor;
++import org.mockito.InjectMocks;
++import org.mockito.Mock;
++import org.mockito.junit.jupiter.MockitoExtension;
++
++import java.time.Instant;
++import java.util.List;
++
++import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.Mockito.*;
++
++@ExtendWith(MockitoExtension.class)
++class NotificationServiceTest {
++    @Mock EntityManager em;
++    @Mock TypedQuery<User> admins;
++    @InjectMocks NotificationService service;
++
++    @Test
++    void notifiesEachAdministratorWithoutCopyingTicketText() {
++        when(em.createQuery(anyString(), eq(User.class))).thenReturn(admins);
++        when(admins.setParameter("role", Role.ADMIN)).thenReturn(admins);
++        User first = mock(User.class);
++        User second = mock(User.class);
++        when(admins.getResultList()).thenReturn(List.of(first, second));
++        when(em.getReference(Ticket.class, 5L)).thenReturn(mock(Ticket.class));
++        service.submitted(new TicketSubmittedEvent(5, 1, "secret-title", AiMode.MOCK, null, Instant.EPOCH));
++        var rows = ArgumentCaptor.forClass(Notification.class);
++        verify(em, times(2)).persist(rows.capture());
++        var recipients = rows.getAllValues().stream().map(Notification::recipient).toList();
++        assertEquals(List.of(first, second), recipients);
++        assertTrue(rows.getAllValues().stream().noneMatch(n -> n.message().contains("secret-title")));
++    }
++}
+diff --git a/src/test/java/com/cst3492/ticket/ticket/TicketServiceTest.java b/src/test/java/com/cst3492/ticket/ticket/TicketServiceTest.java
+index fe41caf..1431748 100644
+--- a/src/test/java/com/cst3492/ticket/ticket/TicketServiceTest.java
++++ b/src/test/java/com/cst3492/ticket/ticket/TicketServiceTest.java
+@@ -235,6 +235,18 @@ class TicketServiceTest {
+         assertEquals(Instant.parse("2026-12-18T12:00:00Z"), event.getValue().decidedAt());
+     }
+ 
++    @Test
++    void failedAsyncObserverDoesNotChangeCommittedResult() {
++        when(aiServices.isUnsatisfied()).thenReturn(true);
++        TicketDetail committed = ticketDetail(AiMode.FALLBACK);
++        when(transactionalService.create(eq(EMPLOYEE), any(), any())).thenReturn(committed);
++        when(submittedEvents.fireAsync(any())).thenReturn(
++                CompletableFuture.failedFuture(new IllegalStateException("simulated observer failure")));
++
++        assertEquals(committed, ticketService.create(EMPLOYEE, new TicketCreateRequest("VPN", "Demo")));
++        verify(submittedEvents).fireAsync(any(TicketSubmittedEvent.class));
++    }
++
+     private void stubSubmittedEvent() {
+         when(submittedEvents.fireAsync(any())).thenReturn(completedStage());
+     }
