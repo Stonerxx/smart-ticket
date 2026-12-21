@@ -52,8 +52,8 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 | `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 已实现 |
 | `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 已实现（审计/通知查询不在本包） |
 | `com.cst3492.ticket.ai` | `AiAssessmentService` 契约；Provider/mock/真实调用/解析/降级实现 | 雷凯 | 已实现，真实服务验证见 AI 使用记录 |
-| `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 待实现 |
-| `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 待实现 |
+| `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 已实现 |
+| `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 已实现 |
 | `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 占位页已创建 |
 | `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
 | `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
@@ -106,7 +106,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
 - AI 评估失败、超时或未配置密钥时使用规则降级，工单仍进入 `PENDING_APPROVAL`，并在 `aiMode` 中标记 `FALLBACK`；不得因为 AI 失败把工单留在不可操作状态。
 - 只有 `ADMIN` 可以对 `PENDING_APPROVAL` 工单执行一次 `APPROVE` 或 `REJECT`，同时写入一条 `ApprovalRecord` 和意见。
 - 对已决定工单再次审批、对非 `PENDING_APPROVAL` 工单审批，均返回 `409 Conflict`，不覆盖原决定。
-- 员工只能读写自己的工单、审计记录和通知；管理员可以查看全部工单、审计和通知。后端必须做角色和所有权校验，不能只依赖前端隐藏按钮。
+- 员工仅可查看自己的工单及其审计，管理员可查看全部工单及审计。审计由监听器写入。所有角色只能查询和标记本人的通知。后端必须做角色和所有权校验，不能只依赖前端隐藏按钮。
 - 被驳回的工单在本 MVP 中不可重提；撤回、重开和关闭流程不在范围内。
 
 ### 5.2 校验与错误
@@ -133,6 +133,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
 - 事件只携带标量快照：ticketId、actorId、action、title、decision 等，不传递懒加载 JPA 实体。
 - 已定义的事件类型：`TicketSubmittedEvent(ticketId, actorId, title, aiMode, aiModel, occurredAt)` 和 `TicketDecidedEvent(ticketId, actorId, submitterId, title, decision, comment, decidedAt)`，位于 `ticket.event`。`TicketService` 在事务提交后通过 CDI `fireAsync` 发布；审批事件的 `comment` 和 `decidedAt` 取自持久化的 `ApprovalRecord`（空白意见统一为 `null`）。
 - 监听器使用 CDI `@ObservesAsync` 独立处理审计和通知；监听器异常写入服务端日志，不回滚已经完成的工单/审批主流程。MVP 不做失败重试队列。
+- 两个监听器分别使用独立事务，按事件中的用户和工单 ID 在事务内取得关联对象。提交与 AI 记录同一事务写入，按事件时间、主键升序展示。通知按时间、主键降序展示，已读操作幂等。异步处理完成前查询可能暂时缺少新记录。
 
 ## 6. REST API 契约（v1）
 

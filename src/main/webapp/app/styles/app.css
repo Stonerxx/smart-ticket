@@ -710,12 +710,6 @@ h3 {
   color: #92400e;
 }
 
-.notice-mock {
-  border: 1px dashed var(--warn);
-  background: var(--warn-soft);
-  color: #92400e;
-}
-
 /* ---------- 状态块 ---------- */
 
 .state-block {

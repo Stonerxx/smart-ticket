@@ -235,6 +235,18 @@ class TicketServiceTest {
         assertEquals(Instant.parse("2026-12-18T12:00:00Z"), event.getValue().decidedAt());
     }
 
+    @Test
+    void failedAsyncObserverDoesNotChangeCommittedResult() {
+        when(aiServices.isUnsatisfied()).thenReturn(true);
+        TicketDetail committed = ticketDetail(AiMode.FALLBACK);
+        when(transactionalService.create(eq(EMPLOYEE), any(), any())).thenReturn(committed);
+        when(submittedEvents.fireAsync(any())).thenReturn(
+                CompletableFuture.failedFuture(new IllegalStateException("simulated observer failure")));
+
+        assertEquals(committed, ticketService.create(EMPLOYEE, new TicketCreateRequest("VPN", "Demo")));
+        verify(submittedEvents).fireAsync(any(TicketSubmittedEvent.class));
+    }
+
     private void stubSubmittedEvent() {
         when(submittedEvents.fireAsync(any())).thenReturn(completedStage());
     }
