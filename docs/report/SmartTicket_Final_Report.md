@@ -547,7 +547,7 @@ The team also recorded unresolved/conditional items rather than hiding them: the
 
 **Checks.** The draft is compared against the assignment's required report order, against code/tests for every numerical claim, and against the AI usage log for provenance. No API key, real personal data or credential is included. Pending items (#7 containerization, #5 test follow-up, final demo) are explicitly marked rather than described as done.
 
-**Evidence/commit.** This file (`docs/report/SmartTicket_Final_Report.md`), figures in `docs/report/images/`, the English stage log `docs/ai4se-evidence/stage-exchanges.md`, and the final delivery commit `[TO BE ADDED]`.
+**Evidence/commit.** This file (`docs/report/SmartTicket_Final_Report.md`), figures in `docs/report/images/`, and the English stage log `docs/ai4se-evidence/stage-exchanges.md` were first committed as the delivery-stage commit `ac6b3d1`; the final packaging commit remains `[TO BE ADDED]`.
 
 ### 6.7 Evidence index
 
@@ -557,7 +557,7 @@ The team also recorded unresolved/conditional items rather than hiding them: the
 | Design and planning | `src/main/webapp/openapi.yaml`, `src/main/webapp/swagger-ui/`, `docs/architecture.md`, AI log 2026-12-18 | `621d3dc`, merged in `919d00a` |
 | Implementation | Source modules `auth/`, `ticket/`, `ai/`, `audit/`, `notification/`, SPA `app/`, tests; `docs/web-integration.md`; AI log 2026-12-18→21 | `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, `1eb6b7e` (PR #13 branch) |
 | Testing and review | `src/test/java/**`, `docs/ai-live-evidence.md`, `docs/async-verification.md`, `target/surefire-reports` (build output), PR reviews; AI log 2026-12-19→21 | `956b241`, `4ae8100`, `cb65ce4` (tests/revisions included) |
-| Delivery | This report and figures; presentation slides (pending); final packaging evidence (pending) | `[TO BE ADDED]` |
+| Delivery | This report and figures; presentation slides (pending); final packaging evidence (pending) | `ac6b3d1` (draft report/evidence); final packaging commit `[TO BE ADDED]` |
 
 The per-commit `git show` evidence files are stored under `docs/ai4se-evidence/git-show/`; the condensed stage exchanges are in `docs/ai4se-evidence/stage-exchanges.md`; and the saved build output is `docs/ai4se-evidence/mvn-verify-output.txt`. An index and caveats are in `docs/ai4se-evidence/README.md`.
 
@@ -635,7 +635,7 @@ smart-ticket/
 For final submission the team must add to the source-code folder:
 
 - the Markdown AI log (`docs/ai-usage-log.md`, plus the stage-by-stage English record/extracts);
-- saved `git show` output for each commit cited in Section 6 (at minimum `8f4a4f0`, `621d3dc`, `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, and the final delivery commit);
+- saved `git show` output for each commit cited in Section 6 (at minimum `8f4a4f0`, `621d3dc`, `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, and the delivery draft `ac6b3d1`);
 - the final report PDF and slides PDF in a separate documents folder;
 - final deployment evidence once #7 is complete.
 

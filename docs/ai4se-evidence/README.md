@@ -15,12 +15,13 @@ This folder contains the machine-readable raw evidence referenced by Section 6 o
   - `4ae8100` — OpenAI-compatible AI integration, redaction and fallback (PR #11)
   - `cb65ce4` — asynchronous audit and notifications, removal of frontend automatic mocks (PR #12)
   - `1eb6b7e` — frontend copy polish and unread-badge fix on the PR #13 branch (pending merge at the time of writing)
+  - `ac6b3d1` — delivery-stage draft of this report, figures, stage log and build output
 
 The `git show` outputs were generated with an explicit format that prints the commit hash, author name, date and subject, omitting author e-mail addresses. They include full diffs for the cited non-merge commits. The OpenAPI commits include the bundled Swagger UI assets, so those two evidence files are comparatively large. The merge commit `919d00a` is shown against its first parent.
 
 ## Pending evidence
 
-- **Delivery-stage commit:** the final documentation commit and its `git show` output will be added after team review.
+- **Final packaging commit:** the first delivery-stage draft is `ac6b3d1`; the final documentation/packaging commit and its `git show` output will be added after team review.
 - **Containerization/PostgreSQL:** deployment evidence will be added after issue #7 is verified. No container result is claimed in the current report draft.
 - **Frontend/deployment AI usage:** `docs/ai-usage-log.md` does not yet contain entries from the frontend/deployment owner; the owner should confirm whether AI was used and add honest entries if so.
 - **Frontend polish AI record:** the row added in PR #13 exists on the `fix/web-copy-and-unread-badge` branch but has not yet been merged into `main` at the time of writing.
