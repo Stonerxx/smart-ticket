@@ -65,7 +65,7 @@ The team used a shared GitHub repository with short-lived feature branches (`fea
 
 ### 1.4 Status at the time of this draft
 
-The core application is merged into `main`: session authentication, ticket submission and approval, AI assessment with mock/fallback, audit and notifications, the SPA, OpenAPI/Swagger and automated tests. Two follow-ups are still in progress: the deployment work package (#7: Docker, Composed PostgreSQL and any CI) and the final test/delivery work packages (#5 and #8). This report therefore distinguishes verified behaviour from pending work; it must be updated before submission.
+The core application is merged into `main`: session authentication, ticket submission and approval, AI assessment with mock/fallback, audit and notifications, the SPA, OpenAPI/Swagger and automated tests. Two follow-ups are still in progress: the deployment work package (#7: Docker, Compose/PostgreSQL and any CI) and the final test/delivery work packages (#5 and #8). This report therefore distinguishes verified behaviour from pending work; it must be updated before submission.
 
 ---
 
