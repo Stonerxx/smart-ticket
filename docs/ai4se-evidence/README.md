@@ -6,6 +6,7 @@ This folder contains the machine-readable raw evidence referenced by Section 6 o
 
 - `stage-exchanges.md` — condensed key prompts, AI contributions, follow-ups, decisions and evidence, organised by stage. It complements the chronological working record in `docs/ai-usage-log.md`.
 - `mvn-verify-output.txt` — output of `mvn -B -ntp clean verify` on the documentation branch (75 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS).
+- `live-ai-recheck-2026-12-22.txt` — post-redaction real-provider re-check results (no key or raw response content).
 - `git-show/git-show-<commit>.txt` — saved `git show` output for the commits cited in the report:
   - `8f4a4f0` — repository baseline, MVP scope and initial documentation
   - `621d3dc` — OpenAPI/Swagger and architecture updates
