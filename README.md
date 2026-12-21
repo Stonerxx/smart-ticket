@@ -125,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 └── README.md
 ```
 
-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；Docker/PostgreSQL 和完整 API 测试仍在推进。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；跨模块 API 测试已在 H2 验证，Docker/PostgreSQL 待联调。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
 
 ## 快速开始
 
@@ -145,9 +145,16 @@ mvn clean package
 
 当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知，容器化仍待验证。
 
-### 审计与通知联调
+### 自动化测试（JDK 17）
 
-使用独立的本地测试实例和演示账号，部署 WAR 后运行 `mvn -Dtest=AuditNotificationIT -Dsmartticket.asyncIT=true test`。默认端口 8080、AI 模式 MOCK。测试会创建并审批两张虚构工单，轮询异步结果。配置和结果见[联调记录](docs/async-verification.md)。
+| 命令 | 前置条件与结果 |
+| --- | --- |
+| `mvn test` / `mvn clean verify` | JUnit 5 + Mockito 单元测试。无需部署、`.env` 或真实密钥，需允许本机 HTTP 替身监听。Surefire 报告在 `target/surefire-reports/`。 |
+| `mvn -Papi-it verify` | 先运行单元测试，再用 REST Assured 请求已部署的本机测试实例。Failsafe 报告在 `target/failsafe-reports/`。 |
+
+先构建并将同版本 WAR 部署到独立测试库，启用演示账号 `employee`、`employee2`、`admin`，确认 `GET /api/health` 返回 `UP`。默认访问 `127.0.0.1:8080`，服务端用 `mock`。集成测试会写入三张虚构工单及关联记录，不自动清库。请勿指向共享或真实模型实例。Profile 不负责启动或重新部署服务。
+
+其他端口、缺密钥降级、用例与风险见[测试说明](docs/testing.md)。仅运行审计与通知时仍可使用[原联调命令](docs/async-verification.md)。
 
 ### AI 评估与验证
 
