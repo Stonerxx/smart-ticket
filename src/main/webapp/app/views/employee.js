@@ -24,22 +24,21 @@ export default {
       <div class="page-head">
         <div>
           <h1>员工工作台</h1>
-          <p class="muted">提交工单后，系统会生成 AI 分类、摘要与风险提示，并进入管理员审批队列。</p>
         </div>
       </div>
 
       <section class="card">
-        <h2>提交新工单</h2>
+        <h2>新建工单</h2>
         <form id="ticket-form" class="form" novalidate>
           <label class="field">
             <span>标题</span>
-            <input name="title" maxlength="120" required placeholder="一句话说明你的需求，例如：VPN 无法连接">
+            <input name="title" maxlength="120" required placeholder="例如：VPN 无法连接">
           </label>
           <p class="field-error" data-error="title" hidden></p>
 
           <label class="field">
             <span>描述</span>
-            <textarea name="description" rows="5" maxlength="4000" required placeholder="补充背景、影响范围与期望结果"></textarea>
+            <textarea name="description" rows="5" maxlength="4000" required placeholder="请描述问题、影响和希望的处理结果"></textarea>
           </label>
           <p class="field-error" data-error="description" hidden></p>
 
@@ -96,12 +95,7 @@ export default {
 
       try {
         const ticket = await api.createTicket({ title, description: text });
-        toast(
-          ticket.aiMode === 'FALLBACK'
-            ? '工单已提交；AI 服务不可用，已使用规则降级结果。'
-            : '工单已提交，AI 评估完成。',
-          'success',
-        );
+        toast('工单已提交。', 'success');
         window.location.hash = `#/tickets/${ticket.id}`;
       } catch (error) {
         if (error?.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
@@ -127,7 +121,7 @@ async function loadRecent(root) {
   try {
     const tickets = await api.listTickets();
     if (!tickets.length) {
-      showEmpty(container, '还没有工单', '提交第一张工单后，这里会显示它的审批进度。');
+      showEmpty(container, '暂无工单');
       return;
     }
     container.innerHTML = `
