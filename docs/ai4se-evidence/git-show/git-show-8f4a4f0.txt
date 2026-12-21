@@ -1,0 +1,932 @@
+commit 8f4a4f09eb978f94787b6076b9bf9ac26909585b
+Author: 孙铭坤
+Date: 2026-12-16T20:02:10+08:00
+Subject: chore: initialize SmartTicket repository baseline
+
+
+
+diff --git a/.editorconfig b/.editorconfig
+new file mode 100644
+index 0000000..637a08f
+--- /dev/null
++++ b/.editorconfig
+@@ -0,0 +1,15 @@
++root = true
++
++[*]
++charset = utf-8
++end_of_line = lf
++insert_final_newline = true
++trim_trailing_whitespace = true
++indent_style = space
++indent_size = 4
++
++[*.{md,yml,yaml,json,html,css,js}]
++indent_size = 2
++
++[*.md]
++trim_trailing_whitespace = false
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..5dc40ac
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,13 @@
++# Copy to .env for local use. Never commit .env or real credentials.
++
++# AI: mock works offline; use openai-compatible only when credentials are available.
++SMARTTICKET_AI_PROVIDER=mock
++SMARTTICKET_AI_BASE_URL=
++SMARTTICKET_AI_API_KEY=
++SMARTTICKET_AI_MODEL=
++SMARTTICKET_AI_TIMEOUT_SECONDS=15
++
++# PostgreSQL (intended for Docker Compose; use a local-only password).
++POSTGRES_DB=smartticket
++POSTGRES_USER=smartticket
++POSTGRES_PASSWORD=change-me
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..8089769
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1,8 @@
++* text=auto eol=lf
++
++*.png binary
++*.jpg binary
++*.jpeg binary
++*.gif binary
++*.ico binary
++*.jar binary
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..4f4a99f
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,36 @@
++# Maven build output
++target/
++*.war
++*.ear
++
++# IDE and editor metadata
++.idea/
++*.iml
++.vscode/
++.classpath
++.project
++.settings/
++
++# Local configuration and secrets
++.env
++.env.*
++!.env.example
++
++# Logs and temporary files
++*.log
++logs/
++*.tmp
++*.swp
++
++# Local databases and tool-generated data
++*.mv.db
++*.trace.db
++data/
++
++# Frontend tooling, if the UI build is moved to Node later
++node_modules/
++dist/
++
++# OS metadata
++.DS_Store
++Thumbs.db
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..e524fc6
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,146 @@
++# SmartTicket
++
++**AI 辅助的智能工单/审批协同平台（精简版）**
++
++CST3492 Java Enterprise Application Development · 2026–2027 学年第一学期 · Assignment B（Final Project）
++
++## 项目简介
++
++SmartTicket 面向企业内部的轻量申请场景：员工提交工单，系统通过 AI 完成分类、摘要、处理建议和风险提示，管理员结合 AI 结果进行人工审批；工单状态变化后，通过 CDI 异步事件写入审计日志和站内通知。
++
++项目采用单 WAR 部署的三层 Web 架构：同源浏览器单页应用、Jakarta EE 服务端和关系型数据库。MVP 不拆微服务，优先保证核心流程闭环、可测试、可演示。
++
++```text
++浏览器 SPA（原生 HTML / CSS / ES Modules）
++        │ 同源 REST + Session
++        ▼
++WildFly 31 · smart-ticket.war
++  JAX-RS → CDI Service → JPA
++                ├─ AI 适配层 → OpenAI 兼容 LLM（失败时可降级）
++                └─ CDI 异步事件 → 审计日志 / 站内通知
++        │
++        ▼
++PostgreSQL（本地开发/测试可使用 H2）
++```
++
++## 一周 MVP 范围
++
++本期要做：
++
++- 员工和管理员两类角色使用演示账号登录。
++- 员工提交工单（标题、描述），查看自己的工单列表、详情和 AI 评估结果。
++- 工单提交时同步生成分类、优先级、风险等级、摘要和处理建议；真实 LLM 不可用时自动降级，不阻塞主流程。
++- 管理员查看待审批工单，执行通过或驳回并填写审批意见；只有 `PENDING_APPROVAL` 状态可以审批。
++- 审批动作通过 CDI 异步事件写入审计日志，并生成站内通知。
++- REST API 文档、自动化测试、Docker Compose 环境以及 AI4SE 使用记录。
++
++本期不做：多级审批、附件上传、撤回/重提、组织架构同步、邮件/短信、微服务拆分、JTA 分布式事务、JMS、复杂可观测性。范围变更需要先更新本文档和 [架构基线](docs/architecture.md)。
++
++状态流转：
++
++```text
++SUBMITTED
++    │ AI 评估完成（真实模型、mock 或降级结果）
++    ▼
++PENDING_APPROVAL ──APPROVE──▶ APPROVED
++    └─────────────REJECT───▶ REJECTED
++```
++
++AI 调用超时、未配置密钥或返回内容非法时，系统使用可预测的规则结果继续流转，并在工单中记录 `aiMode = FALLBACK`。AI 结果仅作辅助，最终决定必须由管理员人工完成。
++
++## 工程亮点
++
++课程要求从给定的工程亮点中至少选择三项。本项目基线选择以下四项，另将 CI/CD 作为冲刺项：
++
++| 类别 | 本项目做法 | 验收证据 | 负责人 |
++| --- | --- | --- | --- |
++| 实践 SE4AI（LLM 集成） | Provider 适配层、结构化输出校验、超时与降级、真实调用与 mock 均可配置；全过程记录 AI 使用与人工决策 | 真实 LLM 调用记录，降级/异常单元测试，AI 使用记录完整 | 雷凯 |
++| API 文档 | 维护 OpenAPI 3 文档，静态 Swagger UI 可直接浏览并试调 MVP 接口 | Swagger UI 可访问，接口、请求/响应示例与实现一致 | 孙铭坤 |
++| 全面软件测试 | JUnit 5 + Mockito 单元测试，REST Assured API 集成测试，覆盖状态流转、权限、校验、AI 降级和异常路径 | `mvn test` / `mvn verify` 通过，测试报告和关键用例可演示 | 雷凯统筹，全员补齐本模块测试 |
++| 容器化 | Dockerfile 打包应用，Docker Compose 启动应用和 PostgreSQL，使用命名卷、健康检查与环境变量 | 干净环境下 `docker compose up --build` 能完成演示流程 | 庞乐鸣 |
++| CI/CD（冲刺项） | 在代码托管平台配置自动构建、测试和产物留存；时间允许时再增加镜像构建 | 每次提交/PR 自动运行并可见结果 | 庞乐鸣 |
++
++前四项是达标承诺；CI/CD 是加分冲刺，不挤压核心功能。若进度紧张，先保证前四项和演示链路。
++
++## 技术基线
++
++| 领域 | 基线 |
++| --- | --- |
++| 语言与构建 | Java 17，Maven WAR 项目，单个可部署 `smart-ticket.war` |
++| 平台与运行时 | Jakarta EE 10，WildFly 31.0.1.Final |
++| 服务端技术 | JAX-RS、CDI、JPA、Bean Validation |
++| 客户端 | 同源轻量 SPA，原生 HTML/CSS/ES Modules，MVP 不引入前端构建链 |
++| 数据存储 | 本地开发/测试使用 H2，最终环境使用 PostgreSQL 16 |
++| AI | OpenAI 兼容 HTTP 接口，适配层隔离 Provider；支持 mock 和确定性降级 |
++| 异步处理 | CDI `Event.fireAsync` + `@ObservesAsync`，MVP 不引入 JMS |
++| 身份认证 | 基于 `HttpSession` 的同源会话登录，密码哈希保存，角色校验由服务端执行 |
++| API 文档 | OpenAPI 3 文档 + 静态 Swagger UI，随接口变更同步更新 |
++| 部署 | Dockerfile + Docker Compose（应用 + PostgreSQL） |
++
++尚未完成环境验证的部分和负责人见 [架构基线](docs/architecture.md) 的“风险与待验证事项”。
++
++## 分工概览
++
++| 成员 | 角色 | 主责范围 |
++| --- | --- | --- |
++| 孙铭坤 | 组长 / 后端与架构 | 需求与架构、工单/审批/认证后端、OpenAPI、分支集成、演示统稿 |
++| 雷凯 | AI 与质量 | AI 适配与降级、异步审计/通知、测试体系、AI4SE 使用记录 |
++| 庞乐鸣 | 前端与交付 | SPA 界面、Docker/Compose/PostgreSQL、部署文档、CI/CD（冲刺） |
++
++全员共同负责：细化需求、评审接口、为本人代码补测试、互相评审、更新 AI 使用记录，以及最终报告和答辩。每个模块只有一个主责人；跨模块改动先同步接口，再提 PR。完整职责、协作边界和时间表见 [三人分工与协作约定](docs/team.md)。
++
++## 仓库结构
++
++```text
++.
++├── docs/
++│   ├── ai-usage-log.md
++│   ├── architecture.md
++│   └── team.md
++├── src/main/java/com/cst3492/ticket/
++│   ├── ApiApplication.java
++│   └── health/HealthResource.java
++├── src/main/webapp/
++│   ├── WEB-INF/beans.xml
++│   └── index.html
++├── src/test/java/com/cst3492/ticket/HealthResourceTest.java
++├── .editorconfig
++├── .env.example
++├── .gitattributes
++├── .gitignore
++├── pom.xml
++└── README.md
++```
++
++当前只包含可构建的 Maven 骨架、健康检查占位端点和初始化文档；业务模块、AI、前端和容器配置按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
++
++## 快速开始
++
++前置条件：JDK 17、Maven 3.9+。Docker 与 Docker Compose v2 在容器化阶段需要。
++
++```bash
++# 运行单元测试
++mvn clean test
++
++# 构建可部署的 WAR，产物为 target/smart-ticket.war
++mvn clean package
++```
++
++当前阶段的健康检查端点预留为 `GET /api/health`（部署后的完整路径受应用上下文影响）。本地 WildFly 部署和 Compose 一键启动命令会在环境验证后补充，不把未验证的命令写进仓库。
++
++AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约定。复制为 `.env` 后本地使用；`.env` 已被忽略，禁止提交真实密钥。
++
++## 协作约定
++
++- `main` 始终保持可构建；功能开发使用短生命周期分支：`feat/smk-<topic>`、`feat/lk-<topic>`、`feat/plm-<topic>`，修复使用 `fix/<topic>`。
++- 提交信息采用 `type(scope): summary`，例如 `feat(ticket): add approval endpoint`、`test(ai): cover invalid model output`、`docs(team): clarify ownership`。
++- 每次合并前至少一名队友评审；接口路径、DTO、状态流转、数据库字段或异步事件变更必须提前同步三人，并同步更新文档。
++- 每日 15 分钟同步进展和阻塞；阻塞当天提出，不等到截止前合并。
++- 不提交密钥、真实个人数据、构建产物、日志或 IDE 配置。AI 生成或修改的内容须由主责人理解、验证并记录到 [AI 使用记录](docs/ai-usage-log.md)。
++- 完成标准见 [三人分工与协作约定](docs/team.md) 的“完成定义（DoD）”。
++
++## 文档
++
++- [三人分工与协作约定](docs/team.md)
++- [架构基线（草案 v0.1）](docs/architecture.md)
++- [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
+diff --git a/docs/ai-usage-log.md b/docs/ai-usage-log.md
+new file mode 100644
+index 0000000..414d033
+--- /dev/null
++++ b/docs/ai-usage-log.md
+@@ -0,0 +1,42 @@
++# AI 使用记录（AI4SE）
++
++本文件记录团队在需求、设计、实现、测试和交付各阶段实际使用 AI 的过程。课程要求每支队伍负责任地使用 AI，指导工作、检查输出并记录决策；本文件是最终提交材料的一部分，不能补写成与实际不符的记录。
++
++## 使用原则
++
++- **人做决定**：AI 可以辅助分析和生成草案，最终范围、架构、接口和提交内容由团队负责。每个提交者必须能解释自己提交的代码和设计理由。
++- **先验证再采用**：生成的代码必须经过编译、测试和人工评审；事实性结论、库版本和配置项必须核对官方文档或实际环境。
++- **保护秘密和数据**：不向任何模型输入 API Key、密码、真实个人敏感信息或未公开的课程材料；演示和测试只使用虚构工单数据。
++- **区分真实与模拟**：在代码、测试和演示中明确区分真实 LLM、mock 和规则降级，不能把 mock 结果描述成真实 LLM 调用。
++- **记录重要使用**：需求澄清、架构/设计决策、关键实现、测试设计、文档与演示材料中使用了 AI 的，都记录实际提示摘要、采用/拒绝情况和验证证据。IDE 自动补全等低影响辅助可按团队约定从简。
++- **连续维护**：每次相关 PR 由主责人追加记录，雷凯负责审核完整性。
++
++## 记录表
++
++| 日期 | 阶段 | 工具/模型 | 任务与提示摘要 | 采用/拒绝及原因 | 验证与证据 | 决策与后续 | 记录人 |
++| --- | --- | --- | --- | --- | --- | --- | --- |
++| 2026-12-16 | 需求与设计 | DeepSeek Harness（deepseek-flash） | 对照课程作业截图与选题截图，整理精简版 MVP、用户角色、状态流转、非目标、三个成员的分工建议和技术基线。 | 采用为初始草案：符合“一周精简版、实体少、前端简单、四个亮点”的选题方向；不把任何未评审建议标成已定方案。 | 逐条对照两张截图与课程要求；草案写入 `README.md`、`docs/architecture.md`、`docs/team.md`，待三人评审确认。 | 评审通过后由孙铭坤更新为 v1；不同意的条目要在此写明原因和替代决定。 | 孙铭坤 |
++| 2026-12-16 | 工程初始化 | DeepSeek Harness（deepseek-flash） | 生成 Maven WAR 项目骨架、健康检查占位端点及单元测试、仓库规范文件与初始化文档草稿。 | 采用为初始骨架：Java 17 + Jakarta EE 10 + WildFly 31/Maven 结构与课程技术栈一致；健康检查仅用于验证构建，不代表业务功能完成。 | 本地运行 `mvn clean package`（包含测试）成功，生成 `target/smart-ticket.war`；检查工作树只包含预期文件；待全员评审。 | 各模块主责人按分工实现并替换/扩展占位内容；在本文件追加自己的 AI 使用记录。 | 孙铭坤 |
++
++## 后续必须补齐的记录
++
++以下阶段在发生时继续追加记录，不能只写“使用 AI 完成”：
++
++- **需求/设计**：LLM Provider 选择、API 契约、实体/状态模型、UI 流程的关键提示和人工修订。
++- **实现**：AI 代码生成、重构和排错中实际使用的内容；尤其记录对生成代码的测试和拒绝原因。
++- **测试**：AI 辅助产生的测试用例、边界条件和人工补充的断言；记录覆盖了哪些失败路径。
++- **交付**：AI 辅助生成的 README、部署说明、演示脚本和幻灯片内容；核对事实后再写入最终材料。
++- **真实 LLM 调用验证**：记录 Provider、模型名、调用日期、输入数据是否虚构、输出验证结果和演示截图/日志位置，不记录 API Key。
++
++## 记录模板
++
++```text
++日期：
++阶段：需求 / 设计 / 实现 / 测试 / 交付
++工具/模型：
++提示摘要：
++输出采用/拒绝：
++人工验证方式与证据：
++形成的决策与负责人：
++记录人：
++```
+diff --git a/docs/architecture.md b/docs/architecture.md
+new file mode 100644
+index 0000000..f0374d1
+--- /dev/null
++++ b/docs/architecture.md
+@@ -0,0 +1,262 @@
++# 架构基线（草案 v0.1）
++
++> 状态：初始化基线，待三人评审
++> 更新日期：2026-12-16
++> 主责：孙铭坤
++
++本文档记录 SmartTicket 的技术基线、模块边界和接口约定。若实现阶段需要偏离，先更新本文档并通知全员，再合并代码。
++
++## 1. 目标与约束
++
++- 交付一个一周内可演示、可测试、可解释的多层 Jakarta EE Web 应用：客户端界面、服务端组件和数据存储三层齐全。
++- 顶层只部署一个 WAR；MVP 不拆微服务，不引入 JTA 分布式事务、JMS 或复杂可观测性，把时间花在核心流程和四个必选亮点上。
++- 业务规则保持少而清晰：AI 给出辅助结果，管理员做最终决定；AI 不可用时系统仍可继续流转。
++- 所有外部依赖（LLM、PostgreSQL）都通过环境变量配置；本地或离线演示必须可以退回 mock/降级路径。
++- 所有新增能力都要有可验证证据：测试、日志、文档或演示步骤；未验证的功能不能标成已完成。
++
++## 2. 系统结构
++
++```text
++客户端：同源 SPA（原生 HTML / CSS / ES Modules）
++  员工端：提交工单、我的工单、AI 评估、通知
++  管理端：待审批队列、工单详情、通过/驳回、审计时间线
++        │ JSON over REST + Session Cookie
++        ▼
++WildFly 31 / Jakarta EE 10 / smart-ticket.war
++  JAX-RS Resources
++        │
++        ▼
++  CDI Services（认证、工单、审批、AI 评估编排）
++        ├── JPA Repositories ────────────────────────────┐
++        ├── AiAssessmentService                          │
++        │       └── AiProvider → LLM / mock              │
++        │               └── 超时、缺配置或非法输出 → 规则降级
++        └── CDI Event.fireAsync                          │
++                └── 审计监听器 / 通知监听器 ─────────────┤
++                                                         ▼
++                                      JTA DataSource（SmartTicketDS）
++                                                         │
++                                                         ▼
++                           PostgreSQL 16（最终环境）/ H2（本地开发与测试）
++```
++
++说明：AI 评估在提交工单时同步编排，审计和通知在状态变化后异步写入；真实 Provider 调用只发生在服务端。
++
++## 3. 目标模块与包结构
++
++| 路径 | 内容 | 主责 | 当前状态 |
++| --- | --- | --- | --- |
++| `com.cst3492.ticket.ApiApplication` | JAX-RS 入口，统一前缀 `/api` | 孙铭坤 | 已创建 |
++| `com.cst3492.ticket.health` | `GET /api/health` 健康检查 | 孙铭坤 | 已创建占位端点 |
++| `com.cst3492.ticket.common` | 统一错误响应、异常映射、通用配置/工具 | 孙铭坤 | 待实现 |
++| `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 待实现 |
++| `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 待实现 |
++| `com.cst3492.ticket.ai` | AiProvider 接口、OpenAI 兼容 Provider、mock、解析校验、降级 | 雷凯 | 待实现 |
++| `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 待实现 |
++| `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 待实现 |
++| `src/main/webapp/**` | SPA 页面、样式和脚本；API 文档静态资源 | 庞乐鸣 / 孙铭坤 | 占位页已创建 |
++| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 健康检查单测已创建 |
++| `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 待实现 |
++| `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 待实现 |
++
++不新增独立 Maven 子模块；通过包边界和小范围评审控制耦合。HTTP 资源只做参数绑定、权限入口和响应映射，业务规则放在 CDI 服务中，JPA 查询放在 Repository 中。
++
++## 4. 领域模型
++
++| 实体 | 关键字段 | 说明 |
++| --- | --- | --- |
++| `User` | id、username（唯一）、passwordHash、displayName、role、createdAt | 演示账号；密码以加盐哈希保存，不存明文 |
++| `Ticket` | id、title、description、status、category、priority、riskLevel、summary、suggestion、aiMode、aiModel、submittedBy、createdAt、updatedAt、version | AI 结果内嵌在工单中，MVP 不单独建评估实体 |
++| `ApprovalRecord` | id、ticket、reviewer、decision、comment、createdAt | 管理员每次最终决定的记录；MVP 中一张工单只有一次决定 |
++| `AuditLog` | id、ticket、actor、action、detail、createdAt | 提交、AI 评估/降级、通过、驳回等审计事件 |
++| `Notification` | id、recipient、ticket、message、isRead、createdAt | 站内通知，MVP 不发送邮件或短信 |
++
++枚举约定：
++
++```text
++Role: EMPLOYEE | ADMIN
++TicketStatus: SUBMITTED | PENDING_APPROVAL | APPROVED | REJECTED
++Category: IT_SUPPORT | HR | FINANCE | ADMINISTRATION | OTHER
++Priority: LOW | MEDIUM | HIGH
++RiskLevel: LOW | MEDIUM | HIGH
++AiMode: LLM | MOCK | FALLBACK
++Decision: APPROVE | REJECT
++```
++
++Ticket 使用 `version` 支持乐观锁，避免两个管理员同时审批同一张工单时互相覆盖。工单的 AI 字段允许为空（例如系统降级且只产生部分结果时），但 `aiMode`、`status`、`submittedBy` 必须有值。
++
++## 5. 状态、权限与业务规则
++
++### 5.1 生命周期
++
++```text
++SUBMITTED
++    │ AI 评估完成（LLM、MOCK 或 FALLBACK）
++    ▼
++PENDING_APPROVAL ──APPROVE──▶ APPROVED
++    └─────────────REJECT───▶ REJECTED
++```
++
++- 只有 `EMPLOYEE` 可以提交工单；提交后系统同步生成 AI 评估结果，工单进入 `PENDING_APPROVAL`。
++- AI 评估失败、超时或未配置密钥时使用规则降级，工单仍进入 `PENDING_APPROVAL`，并在 `aiMode` 中标记 `FALLBACK`；不得因为 AI 失败把工单留在不可操作状态。
++- 只有 `ADMIN` 可以对 `PENDING_APPROVAL` 工单执行一次 `APPROVE` 或 `REJECT`，同时写入一条 `ApprovalRecord` 和意见。
++- 对已决定工单再次审批、对非 `PENDING_APPROVAL` 工单审批，均返回 `409 Conflict`，不覆盖原决定。
++- 员工只能读写自己的工单、审计记录和通知；管理员可以查看全部工单、审计和通知。后端必须做角色和所有权校验，不能只依赖前端隐藏按钮。
++- 被驳回的工单在本 MVP 中不可重提；撤回、重开和关闭流程不在范围内。
++
++### 5.2 校验与错误
++
++- 工单标题非空，最长 120 个字符；描述非空，最长 4000 个字符；审批意见最长 1000 个字符。
++- 请求 DTO 使用 Jakarta Bean Validation；校验失败统一返回 `400`，字段错误放入 `fieldErrors`。
++- 未登录返回 `401`；权限不足返回 `403`；资源不存在或不属于当前员工时返回 `404`；非法状态流转返回 `409`。
++- 错误响应建议结构：
++
++```json
++{
++  "code": "INVALID_TICKET_STATE",
++  "message": "只有待审批工单可以审批",
++  "fieldErrors": {}
++}
++```
++
++错误码由实现和测试共同维护；改错误码时同步更新 OpenAPI 和 API 测试。
++
++### 5.3 审计与通知
++
++- 提交成功后发布事件，生成 `TICKET_SUBMITTED` 和 `AI_ASSESSED`/`AI_FALLBACK` 审计记录；异步通知所有管理员有新工单待审批。
++- 审批成功后发布事件，生成 `APPROVED` 或 `REJECTED` 审计记录；异步通知工单提交者审批结果。
++- 事件只携带标量快照：ticketId、actorId、action、title、decision 等，不传递懒加载 JPA 实体。
++- 监听器使用 CDI `@ObservesAsync` 独立处理审计和通知；监听器异常写入服务端日志，不回滚已经完成的工单/审批主流程。MVP 不做失败重试队列。
++
++## 6. REST API 契约（草案 v1）
++
++统一前缀 `/api`，请求和响应使用 JSON；登录后使用同源 `HttpSession`，前端 `fetch` 不需要跨域配置。路径和字段以本节和 OpenAPI 文档为准。
++
++| 方法 | 路径 | 权限 | 请求/说明 | 成功响应 |
++| --- | --- | --- | --- | --- |
++| POST | `/auth/login` | 公开 | `{ "username", "password" }` | `200` 当前用户并设置会话 Cookie；失败 `401` |
++| POST | `/auth/logout` | 已登录 | 清除会话 | `204` |
++| GET | `/auth/me` | 已登录 | 当前用户 | `200` 用户信息 |
++| GET | `/health` | 公开 | 进程健康检查 | `200 { "status": "UP", "service": "smart-ticket" }` |
++| POST | `/tickets` | 员工 | `{ "title", "description" }` | `201` 工单详情（含 AI 结果） |
++| GET | `/tickets?status=` | 员工/管理员 | 员工仅见自己的；管理员可筛选状态 | `200` 工单摘要列表 |
++| GET | `/tickets/{id}` | 本人/管理员 | 工单详情 | `200` 工单详情 |
++| POST | `/tickets/{id}/decision` | 管理员 | `{ "decision": "APPROVE" 或 "REJECT", "comment": "..." }` | `200` 更新后的工单 |
++| GET | `/tickets/{id}/audit` | 本人/管理员 | 工单审计时间线 | `200` 审计列表 |
++| GET | `/notifications` | 已登录 | 当前用户通知 | `200` 通知列表 |
++| POST | `/notifications/{id}/read` | 通知所有者 | 标记已读 | `204` |
++
++主要 DTO：
++
++```text
++TicketCreateRequest { title, description }
++TicketDecisionRequest { decision, comment }
++UserView { id, username, displayName, role }
++TicketDetail {
++  id, title, description, status, category, priority, riskLevel,
++  summary, suggestion, aiMode, aiModel,
++  submittedBy, createdAt, updatedAt
++}
++```
++
++访问 `/api` 下除 `/auth/login` 和 `/health` 之外的接口必须已登录。登录接口和健康检查之外，不提供匿名访问。
++
++### API 文档
++
++- 目标是 OpenAPI 3 文档 + 静态 Swagger UI，随应用上下文提供：`/openapi.yaml` 和 `/swagger-ui/`（具体文件由孙铭坤负责，庞乐鸣只在界面中放入口）。
++- MVP 采用仓库内维护的 OpenAPI YAML，避免依赖 WildFly 默认配置中未启用的 MicroProfile OpenAPI 子系统；实现代码变化时必须在同一个 PR 中同步更新文档。若后续启用自动生成，必须先验证生成结果与静态文档一致。
++- Swagger UI 必须能查看所有 MVP 接口，至少为提交工单、审批、错误响应和登录给出请求/响应示例。
++
++## 7. AI 集成设计
++
++### 7.1 调用流程
++
++1. 员工提交工单后，工单服务调用 `AiAssessmentService.assess(title, description)`。
++2. 服务根据 `SMARTTICKET_AI_PROVIDER` 选择 Provider：`mock` 为本地确定性 mock；`openai-compatible` 为真实 LLM HTTP 调用。
++3. 真实调用设置连接/读取超时，限定只使用工单标题和描述，要求模型输出约定结构的 JSON。
++4. 解析并校验输出：分类、优先级、风险等级必须属于枚举；摘要和建议不能超长或为空。校验失败视为调用失败。
++5. Provider 调用失败、超时、配置缺失或输出非法时，使用确定性规则降级，返回 `aiMode = FALLBACK`；`mock` 模式返回 `aiMode = MOCK`；真实成功返回 `LLM`。
++6. 工单服务保存结果并进入 `PENDING_APPROVAL`。AI 结果只是建议，管理员界面必须同时显示“AI 辅助，需人工复核”的提示和 `aiMode`。
++
++### 7.2 输出结构
++
++```json
++{
++  "category": "IT_SUPPORT",
++  "priority": "MEDIUM",
++  "riskLevel": "LOW",
++  "summary": "一句话摘要",
++  "suggestion": "可执行的处理建议"
++}
++```
++
++摘要建议最长约 200 个字符，处理建议最长约 500 个字符（最终限制在 D1 与测试用例一起确定）。不要求模型输出思维过程，只接受结构化结果；多余字段忽略，缺失或非法字段触发降级。
++
++### 7.3 配置与安全
++
++环境变量约定见 [`.env.example`](../.env.example)：
++
++```text
++SMARTTICKET_AI_PROVIDER=mock | openai-compatible
++SMARTTICKET_AI_BASE_URL
++SMARTTICKET_AI_API_KEY
++SMARTTICKET_AI_MODEL
++SMARTTICKET_AI_TIMEOUT_SECONDS
++```
++
++- 默认 `mock` 保证克隆仓库后无网络也能跑通流程；演示真实集成时使用真实 Provider 和可用密钥。真实 LLM 调用证据需要单独留存，不能只用 mock 证明已集成 LLM。
++- API Key 仅通过环境变量或本地 `.env` 注入，不能出现在前端、日志、Git 历史或测试报告中。
++- 提示词必须明确“只输出 JSON”“不要复述敏感信息”，并记录模型/提示词版本与人工验证结果到 [AI 使用记录](ai-usage-log.md)。
++- 演示数据、测试数据和提示词中不放入真实个人敏感信息。
++
++## 8. 数据存储与配置
++
++- JPA 3.1 持久化，JTA 数据源 JNDI 名暂定 `java:jboss/datasources/SmartTicketDS`。
++- 本地开发和测试使用 H2；最终 Compose 环境使用 PostgreSQL 16。两种环境使用同一套实体和业务代码，数据源通过 WildFly 配置切换。
++- MVP 不引入 Flyway/Liquibase，schema 由 JPA 生成；开发环境可以重建 schema，演示环境使用独立的数据库卷和稳定的初始化数据。
++- 启动时创建演示账号（员工和管理员各至少一个）及少量示例工单；种子账号仅用于演示，密码哈希保存。实现后，演示凭据只写在本地开发说明中，不提交真实密码。
++- 配置项约定：
++
++| 变量 | 用途 |
++| --- | --- |
++| `SMARTTICKET_AI_PROVIDER` | `mock` 或 `openai-compatible` |
++| `SMARTTICKET_AI_BASE_URL` | OpenAI 兼容接口地址，不含真实密钥 |
++| `SMARTTICKET_AI_API_KEY` | 真实 LLM 密钥，仅通过环境注入 |
++| `SMARTTICKET_AI_MODEL` | 模型名 |
++| `SMARTTICKET_AI_TIMEOUT_SECONDS` | 外部调用超时时间，默认 15 秒 |
++| `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD` | Docker Compose 中的 PostgreSQL 参数 |
++
++## 9. 部署设计
++
++- 应用打包为 `target/smart-ticket.war`，部署到 WildFly 31（Java 17）。
++- 目标 `Dockerfile` 使用多阶段构建：Maven 构建 WAR，运行镜像只带 WildFly 运行时、WAR、PostgreSQL JDBC 驱动和数据源配置。具体基础镜像标签由庞乐鸣在 D1 验证后固定，不把未验证的镜像写成完成。
++- `compose.yaml` 包含应用和 PostgreSQL 两个服务；PostgreSQL 使用命名卷，数据库数据不随容器重建丢失；应用和数据库分别有健康检查，应用等待数据库可用后再对外提供服务。
++- `.env` 提供演示环境参数，不提交真实密码和 LLM Key；缺失真实 LLM 配置时应用仍能以 mock/降级路径启动。
++- 验收命令目标是 `docker compose up --build`；在干净机器上完成一次员工提交 → AI 评估（真实或降级）→ 管理员审批 → 审计/通知的演示流程。
++
++## 10. 测试策略
++
++| 层次 | 工具/方式 | 重点 |
++| --- | --- | --- |
++| 单元测试 | JUnit 5 + Mockito | 状态机、权限判断、请求校验、AI 输出解析/降级、规则分类 |
++| API 集成测试 | JUnit 5 + REST Assured，针对已部署的测试实例 | 登录/会话、提交工单、管理员审批、越权、非法状态、审计/通知查询 |
++| 容器冒烟测试 | Docker Compose 启动后执行 API/演示脚本 | 应用与 PostgreSQL 连接、健康检查、持久卷、mock/真实 AI 切换 |
++| 演示回归 | 手工脚本 + 自动化测试结果 | 员工和管理员完整故事线、异常提示、审计可追溯 |
++
++测试归属：每个模块主责人补本模块测试；雷凯搭建测试基础设施、定义 API 测试用例并评审质量。测试不能只覆盖正常路径，至少覆盖：未登录、员工访问他人资源、重复审批、驳回/通过后的状态、AI 超时/非法 JSON/缺字段、空标题/超长输入。`mvn test` 应可运行单元测试；集成测试的运行方式在 D1 确定并写入 README，不能依赖未提交的本地配置。
++
++## 11. 风险与待验证事项
++
++| 风险/待验证项 | 影响 | 应对 | 负责人与时间 |
++| --- | --- | --- | --- |
++| WildFly 31 的 H2/PostgreSQL 数据源、JDBC 驱动和部署配置 | 阻塞服务启动和持久化 | D1 做最小连通性验证，确认 JNDI 名和驱动放置方式；记录到本文档 | 孙铭坤、庞乐鸣，D1 |
++| 真实 LLM 的 Provider、密钥、网络可用性 | 无法演示真实 LLM 路径 | D1 确认可用 Provider/密钥；保留 mock 和 FALLBACK 作为离线路径，并单独证明真实调用 | 雷凯，D1 |
++| 团队机器缺少 Docker/Compose 环境 | 无法验证容器化亮点 | D1 确认至少一台可运行环境；必要时使用队友机器或云端 CI 运行验证 | 庞乐鸣，D1 |
++| OpenAPI 文档与代码漂移 | 文档不可信，影响 API 文档亮点 | 同一 PR 更新文档；评审清单包含接口检查；不依赖默认未启用的服务端 OpenAPI 子系统 | 孙铭坤，全程 |
++| 范围膨胀（多级审批、复杂前端、额外中间件） | 挤压核心流程和测试时间 | 以 README 的 MVP 为准；D5 功能冻结，新需求进入“以后再做” | 孙铭坤，全程 |
++| AI 生成的代码/测试理解不足 | 无法解释或隐藏错误 | 提交者逐段理解、补测试；AI 使用记录写明验证方式；PR 评审抽查 | 全员，全程 |
++
++## 12. 参考
++
++- [WildFly 31 is released](https://www.wildfly.org/news/2024/01/25/WildFly-31-is-released/)：WildFly 31 是 Jakarta EE 10 兼容实现，推荐 Java SE 17；MicroProfile OpenAPI 不在默认/Full 配置中，只在 MicroProfile 配置或显式启用后提供。
++- [WildFly 31 Admin Guide](https://docs.wildfly.org/31/Admin_Guide.html)：数据源、会话/事务和子系统配置参考。
+diff --git a/docs/team.md b/docs/team.md
+new file mode 100644
+index 0000000..835d85e
+--- /dev/null
++++ b/docs/team.md
+@@ -0,0 +1,135 @@
++# 三人分工与协作约定
++
++> 状态：v0.1 初始化基线，待三人评审确认
++> 更新时间：2026-12-16
++> 团队：孙铭坤、雷凯、庞乐鸣
++
++## 1. 团队角色
++
++| 成员 | 角色 | 主责范围 | 关键交付物 |
++| --- | --- | --- | --- |
++| 孙铭坤 | 组长 / 后端与架构 | 需求与范围、架构与接口契约、工单/审批/认证后端、OpenAPI、分支集成、演示统稿 | API 契约、后端核心功能、OpenAPI/Swagger、集成版本、最终演示 |
++| 雷凯 | AI 与质量 | AI 适配与降级、异步审计/通知、测试体系与质量门禁、AI4SE 记录 | AI Provider、降级策略、异步处理、测试套件、AI 使用记录与演示材料 |
++| 庞乐鸣 | 前端与交付 | SPA 界面、Docker/Compose/PostgreSQL、部署与启动文档、CI/CD（冲刺） | 可用的员工/管理员界面、容器一键环境、部署说明、CI 工作流（如时间允许） |
++
++### 代码与文档主责边界
++
++| 路径或领域 | 主责 | 说明 |
++| --- | --- | --- |
++| `pom.xml`、`src/main/java/com/cst3492/ticket/{ApiApplication.java,common,auth,ticket,health}` | 孙铭坤 | 构建配置、公共层、认证和工单域；其他成员需要调整依赖时先沟通 |
++| `src/main/java/com/cst3492/ticket/{ai,audit,notification}` | 雷凯 | AI Provider、审计和通知模块 |
++| `src/main/webapp/**` | 庞乐鸣（应用界面）/ 孙铭坤（API 文档静态资源） | 两人改同一目录前先说明路径；应用导航中预留 API 文档入口 |
++| `src/test/java/**` | 各模块主责人 | 雷凯搭建测试基础设施、评审测试质量并汇总覆盖情况；不等于由雷凯一个人补全部测试 |
++| `Dockerfile`、`compose.yaml`、部署脚本、部署文档 | 庞乐鸣 | 需要数据源 JNDI 名和环境变量时与孙铭坤确认 |
++| `README.md`、`docs/architecture.md` | 孙铭坤统稿 | 各人提交自己模块的更新；接口/范围变化必须先改文档 |
++| `docs/ai-usage-log.md` | 雷凯审核 | 每位成员记录本人实际使用 AI 的过程 |
++
++## 2. 各成员职责
++
++### 孙铭坤 — 组长 / 后端与架构
++
++- 维护 MVP 范围、架构基线和 REST/JSON 接口契约；在 D1 与全员确认后冻结 v1 契约。
++- 实现 `auth` 和 `ticket` 域：用户与角色、会话登录、工单、审批记录、JPA 映射、JAX-RS 资源、状态流转、Bean Validation、统一错误响应和演示种子数据。
++- 实现 OpenAPI 3 文档与 Swagger UI 入口，确保接口变更与文档同一 PR 更新。
++- 验证 WildFly 31、数据源和部署方式；和雷凯约定 AI 服务调用接口与异步事件快照；和庞乐鸣约定数据源 JNDI、环境变量和健康检查。
++- 负责分支集成、合并前检查、发布标签、最终演示统稿；有权在范围冲突时做最终取舍，但需要说明理由并记录到文档。
++
++### 雷凯 — AI 与质量
++
++- 实现 `ai` 域：`AiProvider` 接口、OpenAI 兼容 Provider、mock Provider、提示词规则、输出解析与校验、超时和确定性降级；不把 API Key 放到前端或仓库。
++- 实现 `audit` 和 `notification` 域：监听工单提交/审批事件，异步写入审计日志和通知，并提供查询接口。
++- 搭建测试基础设施：JUnit 5、Mockito 和 REST Assured 的组织方式、测试数据约定和报告方式；评审全组测试质量，重点覆盖状态流转、权限、校验、AI 异常和审批错误路径。
++- 维护 AI4SE 相关材料：AI 使用记录、提示词/模型选择和人工验证证据；确保“AI 可降级”和“真实 LLM 路径”都能被演示。
++- 与孙铭坤确认事件名称、标量快照字段和 AI 评估结果字段，避免异步线程访问懒加载 JPA 实体。
++
++### 庞乐鸣 — 前端与交付
++
++- 实现轻量同源 SPA：登录、员工提交工单、我的工单列表/详情、管理员待审批列表/详情、审批操作、审计时间线和通知展示；界面字段以接口契约为准。
++- 负责前端交互、基本响应式布局和演示路径，保证无 Node 构建链时也能直接由 WAR 提供静态资源。
++- 实现 `Dockerfile`、`compose.yaml` 和 PostgreSQL 初始化/连接配置，使用命名卷和环境变量，补充应用与数据库健康检查。
++- 验证从干净环境启动的完整演示路径，编写本地启动和部署文档；如果时间允许实现 CI/CD 冲刺项。
++- 和孙铭坤一起验证 WildFly 数据源和 WAR 部署；前端开发早期可以使用契约 JSON mock，不等待后端全部完成。
++
++## 3. 主责矩阵
++
++| 工作项 | 主责 | 参与/协作 |
++| --- | --- | --- |
++| 需求、范围与验收标准 | 孙铭坤 | 雷凯、庞乐鸣 |
++| 架构、API 契约、OpenAPI/Swagger | 孙铭坤 | 雷凯、庞乐鸣 |
++| 工单、审批、认证与数据模型 | 孙铭坤 | 雷凯（评审/测试） |
++| AI 集成、提示词与降级 | 雷凯 | 孙铭坤（调用接口）、庞乐鸣（界面展示） |
++| 异步审计与站内通知 | 雷凯 | 孙铭坤（发布事件） |
++| 前端 SPA 与演示界面 | 庞乐鸣 | 孙铭坤、雷凯（接口与评审） |
++| 测试体系与质量门禁 | 雷凯（统筹） | 全员 |
++| Docker、PostgreSQL、Compose | 庞乐鸣 | 孙铭坤（数据源）、雷凯（验证） |
++| CI/CD（冲刺项） | 庞乐鸣 | 雷凯 |
++| AI 使用记录 | 雷凯（审核） | 全员 |
++| 集成、报告统稿与展示 | 孙铭坤 | 全员 |
++
++## 4. 协作边界与接口约定
++
++- **REST API**：统一挂在 `/api` 下，前后端同源，使用 JSON 和 Session Cookie；MVP 不配置 CORS。接口契约以 `docs/architecture.md` 和 OpenAPI 文档为准，前端在后端完成前按契约 mock 数据。
++- **AI 调用**：只由服务端调用 LLM。AI Key 只存在于环境变量或本地 `.env`；前端不会看到密钥。后端调用雷凯提供的服务接口，保存结构化的评估结果。
++- **异步事件**：工单服务发布事件，审计/通知监听器消费；事件只携带标量快照（工单 ID、操作者 ID、动作、标题等），不传 JPA 实体。监听器失败要记录日志，不阻塞工单主流程。
++- **数据库**：JTA 数据源 JNDI 名暂定 `java:jboss/datasources/SmartTicketDS`。实体和字段变更由孙铭坤评审并通知雷凯、庞乐鸣；MVP 使用 JPA 生成 schema，不引入迁移框架。
++- **配置**：新增环境变量先写入 `.env.example` 并说明用途；`.env`、真实密钥和本地数据不提交。
++- **接口变更**：任何路径、DTO、状态码、错误码、状态枚举或事件字段变化，都先通知受影响成员并更新架构文档/OpenAPI，再合并代码。
++- **跨模块小改动**：允许为修复集成问题修改他人模块的小范围代码，但必须在 PR 中说明原因并 @ 主责人评审；不能绕过主责人重构其模块。
++
++## 5. 时间表（建议基线）
++
++以 D0 = 2026-12-16（仓库初始化日）起算，按一周冲刺安排。若实际截止日期不同，按相同顺序整体平移，并保持“交付前 2 天功能冻结”。
++
++| 阶段 | 日期 | 目标 | 主责 | 必须产出 |
++| --- | --- | --- | --- | --- |
++| D0 | 12-16 | 初始化和基线评审 | 孙铭坤 | 仓库、可构建骨架、范围/分工/架构草案 |
++| D1 | 12-17 | 环境与契约验证 | 全员 | WildFly 运行健康检查，数据源 H2/PostgreSQL 连通性确认，API/数据模型 v1，LLM Provider 与密钥方案确认，Docker 环境确认，UI 线框 |
++| D2 | 12-18 | 最小纵向闭环 | 全员 | 登录、提交工单、AI 评估（mock 或真实）、我的工单列表可串联 |
++| D3 | 12-19 | 审批与异步链路 | 孙铭坤、雷凯 | 管理员审批、状态校验、审计/通知异步写入及查询；前端接入 |
++| D4 | 12-20 | 集成与异常路径 | 全员 | 权限、参数校验、错误码、AI 降级、单元/API 测试；PostgreSQL 连接 |
++| D5 | 12-21 | 功能冻结与容器验证 | 全员 | 不再新增功能；Compose 干净启动、全量测试、OpenAPI、README/部署文档更新 |
++| D6 | 12-22 | 加固与演练 | 全员 | 端到端演示、缺陷修复、AI 使用记录完善、报告初稿、最终环境检查 |
++| D7 | 12-23 | 交付与展示 | 全员 | 演示彩排、提交、版本标签 |
++
++D1 结束前必须确定两个可能影响关键路径的事项：真实 LLM 的可访问 Provider/密钥，以及至少一台可运行 Docker Compose 的机器。否则在当天的同步中调整方案和时间表。
++
++## 6. 工作方式
++
++- **每日同步**：15 分钟，按“昨天完成 / 今天要做 / 当前阻塞”更新；阻塞当天提出。可以异步文字同步，但 D1、D4、D5、D7 建议实时同步。
++- **接口先行**：前后端并行时先锁定接口和示例 JSON；不能用“等后端做完再对接”作为延期理由。
++- **小步合并**：一个 PR 只解决一个可验证问题；每个 PR 说明改了什么、怎么验证、影响谁、是否使用了 AI。
++- **AI 辅助**：AI 可以用于需求分析、设计、代码、测试、文档和演示素材，但提交者必须理解并能解释自己的代码；所有重要输出都要人工检查和测试。每人的使用记录写入 [AI 使用记录](ai-usage-log.md)。
++- **测试责任**：每个模块主责人为自己的新增逻辑写测试；雷凯负责测试框架、质量门禁和跨模块 API/集成测试，不替代各模块的单元测试责任。
++
++### 分支与合并
++
++- `main` 在初始化后保持可构建；功能分支命名：`feat/smk-<topic>`、`feat/lk-<topic>`、`feat/plm-<topic>`；修复用 `fix/<topic>`。
++- 提交信息使用 `type(scope): summary`，例如 `feat(ticket): add approval endpoint`、`test(ai): cover invalid model output`、`fix(ui): handle expired session`。
++- 合并前至少一名队友评审；状态流转、API、实体或异步事件变更还需要主责人确认。禁止强制推送 `main`，禁止提交密钥和构建产物。
++
++## 7. 完成定义（DoD）
++
++一个任务只有满足以下条件才算完成：
++
++1. 验收标准可演示，正常路径和关键异常路径都覆盖。
++2. 新增/修改逻辑有对应测试；`mvn clean verify` 通过，必要的集成/部署验证通过。
++3. API 文档、架构文档或 `.env.example` 在受影响时已同步更新。
++4. 负责任的 AI 使用已记录；主责人能解释实现和关键取舍。
++5. 没有提交密钥、真实个人数据、调试代码、构建产物或本地配置。
++6. 已由至少一名队友评审并合并到 `main`；部署相关的改动还必须有环境启动验证记录。
++
++## 8. 交付与展示分工
++
++- **最终报告**：全员按模块提供内容，孙铭坤统稿；雷凯负责 AI4SE 与测试章节的证据，庞乐鸣负责界面、部署与容器章节的截图和说明。
++- **演示**：孙铭坤讲背景、范围、架构和主流程；雷凯演示 AI 评估、降级、异步审计/通知和相关测试；庞乐鸣演示员工/管理员界面、容器启动和交付流程；全员回答提问。
++- **代码解释**：每个成员都必须能解释自己提交的代码；AI 生成的代码由提交者负责讲清楚和验证。
++- **证据留存**：测试结果、容器启动日志、真实 LLM 调用截图/日志、AI 使用记录和最终演示脚本随交付物保存，未验证的功能不写成已完成。
++
++## 9. 待确认事项
++
++这些事项不阻塞仓库初始化，但应在 D1 结束前确定：
++
++1. 真实 LLM 的 Provider、模型和密钥由谁提供（建议雷凯确认）。演示需要能证明真实 LLM 路径；mock 和降级路径只用于离线或异常展示。
++2. 团队哪台机器安装 Docker Desktop/Engine 并能运行 Compose（建议庞乐鸣确认）。
++3. 最终代码托管平台和 CI 平台（如果做 CI/CD 冲刺项，建议孙铭坤、庞乐鸣确认）。
++4. 实际提交/演示日期；确认后由孙铭坤回填本时间表。
+diff --git a/pom.xml b/pom.xml
+new file mode 100644
+index 0000000..ba86d4a
+--- /dev/null
++++ b/pom.xml
+@@ -0,0 +1,65 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<project xmlns="http://maven.apache.org/POM/4.0.0"
++         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
++         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
++    <modelVersion>4.0.0</modelVersion>
++
++    <groupId>com.cst3492</groupId>
++    <artifactId>smart-ticket</artifactId>
++    <version>0.1.0-SNAPSHOT</version>
++    <packaging>war</packaging>
++
++    <name>SmartTicket</name>
++    <description>AI-assisted ticket and approval collaboration platform for CST3492 Assignment B</description>
++
++    <properties>
++        <maven.compiler.release>17</maven.compiler.release>
++        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
++        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
++        <jakartaee.version>10.0.0</jakartaee.version>
++        <junit.version>5.11.4</junit.version>
++    </properties>
++
++    <dependencies>
++        <dependency>
++            <groupId>jakarta.platform</groupId>
++            <artifactId>jakarta.jakartaee-api</artifactId>
++            <version>${jakartaee.version}</version>
++            <scope>provided</scope>
++        </dependency>
++
++        <dependency>
++            <groupId>org.junit.jupiter</groupId>
++            <artifactId>junit-jupiter</artifactId>
++            <version>${junit.version}</version>
++            <scope>test</scope>
++        </dependency>
++    </dependencies>
++
++    <build>
++        <finalName>smart-ticket</finalName>
++        <plugins>
++            <plugin>
++                <groupId>org.apache.maven.plugins</groupId>
++                <artifactId>maven-compiler-plugin</artifactId>
++                <version>3.13.0</version>
++                <configuration>
++                    <release>${maven.compiler.release}</release>
++                </configuration>
++            </plugin>
++            <plugin>
++                <groupId>org.apache.maven.plugins</groupId>
++                <artifactId>maven-war-plugin</artifactId>
++                <version>3.4.0</version>
++                <configuration>
++                    <failOnMissingWebXml>false</failOnMissingWebXml>
++                </configuration>
++            </plugin>
++            <plugin>
++                <groupId>org.apache.maven.plugins</groupId>
++                <artifactId>maven-surefire-plugin</artifactId>
++                <version>3.5.2</version>
++            </plugin>
++        </plugins>
++    </build>
++</project>
+diff --git a/src/main/java/com/cst3492/ticket/ApiApplication.java b/src/main/java/com/cst3492/ticket/ApiApplication.java
+new file mode 100644
+index 0000000..033be34
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ApiApplication.java
+@@ -0,0 +1,11 @@
++package com.cst3492.ticket;
++
++import jakarta.ws.rs.ApplicationPath;
++import jakarta.ws.rs.core.Application;
++
++/**
++ * JAX-RS entry point. Every REST resource is served under {@code /api}.
++ */
++@ApplicationPath("/api")
++public class ApiApplication extends Application {
++}
+diff --git a/src/main/java/com/cst3492/ticket/health/HealthResource.java b/src/main/java/com/cst3492/ticket/health/HealthResource.java
+new file mode 100644
+index 0000000..d307137
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/health/HealthResource.java
+@@ -0,0 +1,26 @@
++package com.cst3492.ticket.health;
++
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.MediaType;
++
++import java.util.Map;
++
++/**
++ * Minimal readiness endpoint used to verify packaging and deployment.
++ */
++@Path("/health")
++@RequestScoped
++public class HealthResource {
++
++    @GET
++    @Produces(MediaType.APPLICATION_JSON)
++    public Map<String, String> health() {
++        return Map.of(
++                "status", "UP",
++                "service", "smart-ticket"
++        );
++    }
++}
+diff --git a/src/main/webapp/WEB-INF/beans.xml b/src/main/webapp/WEB-INF/beans.xml
+new file mode 100644
+index 0000000..184b243
+--- /dev/null
++++ b/src/main/webapp/WEB-INF/beans.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<beans xmlns="https://jakarta.ee/xml/ns/jakartaee"
++       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
++       xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee https://jakarta.ee/xml/ns/jakartaee/beans_4_0.xsd"
++       version="4.0"
++       bean-discovery-mode="annotated">
++</beans>
+diff --git a/src/main/webapp/index.html b/src/main/webapp/index.html
+new file mode 100644
+index 0000000..4a3ce08
+--- /dev/null
++++ b/src/main/webapp/index.html
+@@ -0,0 +1,56 @@
++<!doctype html>
++<html lang="zh-CN">
++<head>
++  <meta charset="UTF-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <title>SmartTicket</title>
++  <style>
++    :root {
++      color-scheme: light dark;
++      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
++    }
++
++    body {
++      display: grid;
++      min-height: 100vh;
++      margin: 0;
++      place-items: center;
++      background: #f4f6f8;
++      color: #1f2933;
++    }
++
++    main {
++      width: min(38rem, calc(100% - 3rem));
++    }
++
++    .eyebrow {
++      margin: 0 0 0.75rem;
++      color: #52606d;
++      font-size: 0.875rem;
++      letter-spacing: 0.04em;
++    }
++
++    h1 {
++      margin: 0;
++      font-size: clamp(2.5rem, 7vw, 4rem);
++    }
++
++    p {
++      line-height: 1.7;
++    }
++
++    a {
++      color: #0b63ce;
++    }
++  </style>
++</head>
++<body>
++<main>
++  <p class="eyebrow">CST3492 · Assignment B</p>
++  <h1>SmartTicket</h1>
++  <p>AI 辅助的智能工单/审批协同平台</p>
++  <p>仓库已初始化。业务界面、AI 评估和管理端审批流程将按项目分工继续实现。</p>
++  <p><a href="api/health">检查后端健康状态</a></p>
++</main>
++</body>
++</html>
+diff --git a/src/test/java/com/cst3492/ticket/HealthResourceTest.java b/src/test/java/com/cst3492/ticket/HealthResourceTest.java
+new file mode 100644
+index 0000000..a592e95
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/HealthResourceTest.java
+@@ -0,0 +1,19 @@
++package com.cst3492.ticket;
++
++import com.cst3492.ticket.health.HealthResource;
++import org.junit.jupiter.api.Test;
++
++import java.util.Map;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++class HealthResourceTest {
++
++    @Test
++    void healthEndpointReportsUp() {
++        Map<String, String> body = new HealthResource().health();
++
++        assertEquals("UP", body.get("status"));
++        assertEquals("smart-ticket", body.get("service"));
++    }
++}
