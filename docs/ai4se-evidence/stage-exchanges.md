@@ -96,7 +96,7 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
    **AI output.** PR review recommendations and the verification findings recorded in PR #12 review and `docs/async-verification.md`. The team ran the full WildFly/H2 flow and cross-user checks.
    **Team decision.** Accepted core functionality. The reviewer additionally diagnosed that the new opt-in integration test's default Java HTTP client request timing on JDK 17 needs `HttpClient.Version.HTTP_1_1`; this is left with #5 as a test-harness follow-up, not hidden as a product failure.
 
-3. **Review of PR #11 (AI integration).** The reviewer checked the AI code, tests, live-call evidence and redaction; ran 73 unit tests, deployed to WildFly and submitted a ticket through a local OpenAI-compatible stub. The reviewer recorded that a real external call after the redaction revision had not yet been re-run. Approved with these non-blocking notes; the follow-up remains for final verification.
+3. **Review of PR #11 (AI integration).** The reviewer checked the AI code, tests, live-call evidence and redaction; ran 73 unit tests, deployed to WildFly and submitted a ticket through a local OpenAI-compatible stub. At review time the recorded real external call preceded the redaction revision; on 2026-12-22 the post-redaction `LiveAiIT` returned `LLM` (summary length 51, suggestion length 105), and a full WildFly `/api/tickets` call returned `aiMode=LLM` with `aiModel=DeepSeek-V4.1-Flash`. The follow-up is therefore verified.
 
 4. **Review of PR #13 (UI copy/badge).** The reviewer's Playwright check confirmed the hidden-badge fix and the copy review; see Stage 3 item 5. The PR remained open at the time of writing.
 
@@ -125,7 +125,6 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 - Insert final containerization/PostgreSQL evidence from #7 (or omit that highlight only if the team decides to present three completed highlights; do not claim it as verified).
 - Add the final packaging commit ID (the draft delivery commit is `ac6b3d1`) and its `git show` evidence when packaging is complete.
 - Ask Pang Leming to confirm whether any AI tools were used for the SPA, deployment or CI work and, if so, record them in `docs/ai-usage-log.md`. No such entry exists yet; the record must not invent one.
-- Re-run the real-provider call after the redaction revision if a key is available, and record it.
 - Fix/document the JDK 17 HTTP-client setting in `AuditNotificationIT` and finish the test work package.
 
 ---
@@ -134,4 +133,4 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 
 1. **Frontend/deployment AI usage.** `docs/ai-usage-log.md` currently contains entries recorded by Sun Mingkun and Lei Kai only. Pang Leming's SPA and deployment ownership should be checked for actual AI usage and, if used, recorded by him. Absence from the current log is not evidence that AI was unused.
 2. **Final packaging commit.** The first delivery-stage commit is `ac6b3d1` (report, figures and stage log). Add the final packaging commit and its `git show` output after team review.
-3. **Live LLM re-check.** The recorded live call preceded the final redaction revision. The post-revision request was verified against a local stub only.
+3. **Live LLM re-check (resolved 2026-12-22).** After the redaction revision, `LiveAiIT` returned `LLM` and the full WildFly `/api/tickets` path returned `aiMode=LLM`, `aiModel=DeepSeek-V4.1-Flash`; evidence is in `docs/ai-live-evidence.md`.

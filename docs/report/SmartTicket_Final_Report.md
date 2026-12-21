@@ -256,7 +256,7 @@ Real-call safeguards:
 - `aiMode` and `aiModel` are set by the server, never copied from the model response.
 - The remote call uses a connect timeout and a total request timeout; logs contain the failure type or HTTP status, not provider messages or credentials.
 
-The optional real-provider check is described in `README.md`. A fictional VPN ticket was sent to the Tongji AI platform's `DeepSeek-V4.1-Flash` model on 2026-12-20 and returned `LLM`, `IT_SUPPORT`, `MEDIUM`, `LOW` (summary and suggestion lengths 31 and 47). That call was made before the final redaction revision; after the revision, the outgoing request body was checked with a local HTTP stub. The evidence is recorded in `docs/ai-live-evidence.md`; the API key is not stored in the repository.
+The optional real-provider check is described in `README.md`. A fictional VPN ticket was sent to the Tongji AI platform's `DeepSeek-V4.1-Flash` model on 2026-12-20 and returned `LLM`, `IT_SUPPORT`, `MEDIUM`, `LOW` (summary and suggestion lengths 31 and 47). That first call preceded the final redaction revision. After the revision, `LiveAiIT` was run again on 2026-12-22 and returned `LLM`, `IT_SUPPORT`, `MEDIUM`, `LOW` (summary length 51, suggestion length 105). Loading the same `SMARTTICKET_AI_*` variables into the WildFly process and submitting a fictional ticket through `/api/tickets` returned `aiMode=LLM`, `aiModel=DeepSeek-V4.1-Flash` in about 1.7 seconds. The outgoing request was also checked with a local HTTP stub. The evidence is recorded in `docs/ai-live-evidence.md`; the API key is not stored in the repository.
 
 ### 3.7 Containerized deployment — pending
 
@@ -432,7 +432,7 @@ Fallback rules classify by fault context before category keywords (for example, 
 **Evidence.**
 
 - Unit and HTTP-stub tests: `src/test/java/com/cst3492/ticket/ai/AiAssessmentServiceTest.java` (54 test cases across validation, malformed output, timeouts, redaction, fallback rules and interruption).
-- Live call record: `docs/ai-live-evidence.md` (Tongji AI platform, `DeepSeek-V4.1-Flash`, fictional VPN ticket; mode `LLM` and `IT_SUPPORT/MEDIUM/LOW`). The live call preceded the redaction revision; the revised outbound request body was verified with a local HTTP stub. A final live re-check before the demo should be recorded in the same file if the provider is available.
+- Live call record: `docs/ai-live-evidence.md` (Tongji AI platform, `DeepSeek-V4.1-Flash`, fictional VPN ticket; mode `LLM` and `IT_SUPPORT/MEDIUM/LOW`). The first call preceded the redaction revision; a post-redaction live re-check on 2026-12-22 also returned `LLM`, and the WildFly `/api/tickets` path returned `aiMode=LLM` with the same model. The revised outbound request body was additionally verified with a local HTTP stub.
 - Optional live test: `LiveAiIT` (run explicitly with `-Dsmartticket.live=true`; reads a local ignored `.env`).
 - AI usage and decisions: `docs/ai-usage-log.md`, Section 6 below.
 
@@ -535,7 +535,7 @@ The team's working rules included: human decision ownership; do not send real pe
 
 **Team output and decisions.** The AI test harness (local HTTP `HttpServer`) lets tests run without a key; hostile inputs such as invalid JSON, missing choices, invalid enums, over-long fields, HTTP 429/503, stalled responses and interrupted requests all produce fallback. Review-driven changes were adopted after tests passed: add role check before AI, validate completeness of LLM/MOCK fields, sanitize logs, derive event timestamp/comment from persisted data. Later review changed the fallback keyword logic (fault context, negation) and added redaction before external calls. The audit/notification flow was checked for ownership and idempotency. The frontend mock fallback was rejected and removed after review. The notification badge bug was diagnosed in review and fixed with a global `[hidden]` rule and clearing zero-count text.
 
-The team also recorded unresolved/conditional items rather than hiding them: the LLM `LiveAiIT` call was made before the final redaction revision and was not repeated externally; post-revision requests were verified with a local stub. The opt-in `AuditNotificationIT` needs an explicit HTTP/1.1 client on JDK 17.0.20.1 in the current environment, which was diagnosed during review and left as a test follow-up. These items are evidence of checking AI's work, not claims of completion.
+The team also recorded unresolved/conditional items rather than hiding them: the LLM `LiveAiIT` call was made before the final redaction revision and was re-run after it on 2026-12-22 (mode `LLM`, both in the live test and through the WildFly `/api/tickets` path). Post-revision requests were additionally verified with a local stub. The opt-in `AuditNotificationIT` still needs an explicit HTTP/1.1 client on JDK 17.0.20.1 in the current environment, which was diagnosed during review and left as a test follow-up. These items are evidence of checking AI's work, not claims of completion.
 
 **Verification/evidence.** `docs/ai-live-evidence.md` (live call output, no credentials); `docs/async-verification.md` (three AI modes, roles, idempotency, errors, browser checks); test classes in `src/test/java`; AI usage log entries dated 2026-12-19 to 2026-12-21; commits `956b241`, `4ae8100`, `cb65ce4` include their tests; PR #9/#11/#12 reviews and comments in the repository.
 
@@ -594,7 +594,7 @@ The opt-in integration test uses port 8080 by default (`-Dsmartticket.port=...` 
 
 - **Containerization/PostgreSQL**: pending (#7). No claim of a running Compose environment in this draft.
 - **Integration-test harness**: requires a manually started WildFly + H2; the JDK 17 HTTP/2 test-client timeout is under #5. Not part of default `mvn verify`.
-- **Real LLM after redaction**: the recorded external call precedes the final redaction revision; the post-revision request was checked with a local stub. A final live call with a key should be recorded before the demo.
+- **Real LLM after redaction**: verified on 2026-12-22 with `LiveAiIT` (mode `LLM`) and a full WildFly `/api/tickets` call; the optional live test still depends on an external key, network and provider quota.
 - **Async durability**: in-process CDI events; no outbox/retry. Audit/notification records may arrive a moment after the business action; they are not recovered if the process crashes between commit and observer completion.
 - **Notification refresh**: the SPA refreshes notification state at login/notification-centre load; there is no cross-session push/polling in the current MVP.
 - **Security hardening**: CSRF protection and Secure cookies behind HTTPS are not implemented for local HTTP; they are appropriate production follow-ups.
