@@ -188,3 +188,5 @@ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约�
 - [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
 - [前端接口对接说明（SPA）](docs/web-integration.md)
 - [OpenAPI v1 契约](src/main/webapp/openapi.yaml)
+- [最终报告（英文草稿）](docs/report/SmartTicket_Final_Report.md)
+- [AI4SE 阶段记录与证据索引](docs/ai4se-evidence/README.md)
