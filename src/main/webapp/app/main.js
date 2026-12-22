@@ -17,7 +17,7 @@ async function bootstrap() {
   initRouter(root);
 
   if (!online) {
-    toast('无法连接后端服务，登录与工单功能暂不可用。', 'warn');
+    toast('服务暂不可用，请稍后重试。', 'warn');
   }
 
   // 任意受保护接口返回 401：清理本地会话并回到登录页。
