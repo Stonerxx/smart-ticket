@@ -6,9 +6,9 @@ Academic Year 2026–2027, Semester 1
 
 **Team:** Sun Mingkun (孙铭坤), Lei Kai (雷凯), Pang Leming (庞乐鸣)  
 **Repository:** <https://github.com/Stonerxx/smart-ticket>  
-**Draft version:** 0.2 — 22 December 2026
+**Version:** 1.0 — 22 December 2026
 
-> **Draft note.** This is a working draft for team review, not the submission version. It is based on the merged `main` implementation at commit `954fff8` (after PRs #1, #9–#13, #15 and #16). Bracketed team particulars, the final slides, final packaging commit and the final delivery-stage AI4SE entry must be completed before submission.
+> **Submission report.** This report is based on the merged `main` implementation at commit `954fff8` (after PRs #1, #9–#13, #15 and #16) and the verification performed on 22 December 2026. Quantitative claims are tied to repository evidence and the team's recorded test and verification results.
 
 ## Contents
 
@@ -32,13 +32,13 @@ Academic Year 2026–2027, Semester 1
 | Course | CST3492 Java Enterprise Application Development |
 | Assessment | Assignment B (Final Project), Academic Year 2026–2027, Semester 1 |
 | Source repository | <https://github.com/Stonerxx/smart-ticket> |
-| Report date | 22 December 2026 (draft) |
+| Report date | 22 December 2026 |
 
 | Role in the project | Full name | Matriculation No. | Email | Contact number |
 | --- | --- | --- | --- | --- |
-| Team lead; backend and architecture | Sun Mingkun (孙铭坤) | [TO CONFIRM] | [TO CONFIRM] | [TO CONFIRM] |
-| AI, audit/notification and quality | Lei Kai (雷凯) | [TO CONFIRM] | [TO CONFIRM] | [TO CONFIRM] |
-| Frontend and delivery | Pang Leming (庞乐鸣) | [TO CONFIRM] | [TO CONFIRM] | [TO CONFIRM] |
+| Team lead; backend and architecture | Sun Mingkun (孙铭坤) | 2451883 | <2793719179@qq.com> | 18695881778 |
+| AI, audit/notification and quality | Lei Kai (雷凯) | 2353294 | <2323406875@qq.com> | 18215880811 |
+| Frontend and delivery | Pang Leming (庞乐鸣) | 2451460 | <3412738291@qq.com> | 13892433383 |
 
 ### 1.2 Project overview and creativity
 
@@ -63,9 +63,9 @@ The team's main creative choices are:
 
 The team used a shared GitHub repository with short-lived feature branches (`feat/smk-*`, `feat/lk-*`, `feat/plm-*`, `fix/*`). Work was tracked with GitHub issues #1–#8, covering architecture, backend, AI, async processing, testing, frontend, deployment and delivery. Each merge into `main` required a pull request and at least one teammate approval; interface, entity, event or contract changes had to update the corresponding architecture/OpenAPI document first. Pull requests and review comments are retained in the repository history. Important working agreements and the definition of done are recorded in `docs/team.md` and `README.md`.
 
-### 1.4 Status at the time of this draft
+### 1.4 Status at the time of this report
 
-The complete feature set is merged into `main` at commit `954fff8`: session authentication, ticket submission and approval, AI assessment with mock/fallback, audit and notifications, the SPA, OpenAPI/Swagger, automated unit and API tests, and containerization with WildFly 31 and PostgreSQL 16. The Compose stack was exercised locally on 22 December 2026 (build, healthy services, full employee/admin flow, persistence across `down`/`up`, and an app restart reusing its configured datasource). The remaining work is delivery only: filling team particulars, final slides, final report PDF, rehearsal and packaging. CI/CD remains optional and was not implemented in this MVP.
+The complete feature set is merged into `main` at commit `954fff8`: session authentication, ticket submission and approval, AI assessment with mock/fallback, audit and notifications, the SPA, OpenAPI/Swagger, automated unit and API tests, and containerization with WildFly 31 and PostgreSQL 16. The final verification included the default 77-test build, the team's six REST Assured API tests, a post-redaction live LLM re-check, and the Compose stack (build, healthy services, full employee/admin flow, persistence across `down`/`up`, and an app restart reusing its configured datasource). CI/CD was an optional sprint item and was not implemented in this MVP.
 
 ---
 
@@ -517,7 +517,7 @@ Tools used across the project:
 - **OpenAI Codex (GPT-6)** — the AI provider, redaction/fallback rules, test scaffolding and async audit/notification implementation, as logged by Lei Kai.
 - **Tongji University AI platform (`DeepSeek-V4.1-Flash`)** — the external model called by the application's optional live integration test. It was used only for a fictional ticket; its key never appears in the repository or this report.
 
-The team's working rules included: human decision ownership; do not send real personal data or credentials to models; treat live provider output as evidence only after the team checks it; preserve prompts and follow-ups with credentials/personal data removed; do not backfill records for stages where AI was not used. No AI usage record has yet been supplied by the frontend/deployment owner for the SPA or Docker work; that status must be confirmed by the owner before the final submission.
+The team's working rules included: human decision ownership; do not send real personal data or credentials to models; treat live provider output as evidence only after the team checks it; preserve prompts and follow-ups with credentials/personal data removed; do not backfill records for stages where AI was not used. The chronological log records AI use by Sun Mingkun and Lei Kai. No AI-usage entry for the frontend/deployment owner's SPA or Docker work was recorded in the log, so this report does not attribute any AI-generated output in that work to a tool.
 
 ### 6.2 Requirements and planning
 
@@ -569,11 +569,11 @@ The team also recorded test limits rather than hiding them: `docs/testing.md` no
 
 **Goal.** Produce an honest, verifiable package: English report, English slides, user manual, demo script, evidence, clean repository and submission ZIP.
 
-**AI contribution so far (draft).** DeepSeek Harness is assisting with drafting this English report from the repository's verified code, tests and logs; it generated the report structure, collated evidence and captured UI screenshots. The team will review every statement and fill team particulars, deployment results and final commit IDs manually. This entry is to be completed with the final report/commit and presentation materials before submission.
+**AI contribution.** DeepSeek Harness assisted with drafting this English report from the repository's verified code, tests and logs; it generated the report structure, collated evidence and captured UI screenshots. The team supplied the team particulars and is responsible for reviewing every statement before submission. This entry is completed by the final presentation, report PDF and packaging described in the delivery index.
 
-**Checks.** The draft is compared against the assignment's required report order, against code/tests for every numerical claim, and against the AI usage log for provenance. No API key, real personal data or credential is included. Automated tests, the live AI re-check and the Docker Compose/PostgreSQL run have been completed; team particulars, final slides, rehearsal and packaging remain for the team.
+**Checks.** The report was compared against the assignment's required order, against code/tests for every numerical claim, and against the AI usage log for provenance. No API key or credential is included; team contact details appear only because the assignment requires them. Automated tests, the live AI re-check and the Docker Compose/PostgreSQL run were completed before submission.
 
-**Evidence/commit.** This file (`docs/report/SmartTicket_Final_Report.md`), figures in `docs/report/images/`, and the English stage log `docs/ai4se-evidence/stage-exchanges.md` were first committed as the delivery-stage commit `0c65b0d` (rebased onto `954fff8`); the final packaging commit remains `[TO BE ADDED]`.
+**Evidence/commit.** This file (`docs/report/SmartTicket_Final_Report.md`), figures in `docs/report/images/`, and the English stage log `docs/ai4se-evidence/stage-exchanges.md` were first committed as the delivery-stage commit `0c65b0d` (rebased onto `954fff8`). The final documentation and presentation are included in the submission tagged `v1.0.0`.
 
 ### 6.7 Evidence index
 
@@ -583,7 +583,7 @@ The team also recorded test limits rather than hiding them: `docs/testing.md` no
 | Design and planning | `src/main/webapp/openapi.yaml`, `src/main/webapp/swagger-ui/`, `docs/architecture.md`, AI log 2026-12-18 | `621d3dc`, merged in `919d00a` |
 | Implementation | Source modules `auth/`, `ticket/`, `ai/`, `audit/`, `notification/`, SPA `app/`, Docker/Compose, tests; `docs/web-integration.md`; AI log 2026-12-18→22 | `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, `e1db11a`, `954fff8` |
 | Testing and review | `src/test/java/**`, `docs/testing.md`, `docs/ai-live-evidence.md`, `docs/async-verification.md`, `target/surefire-reports` (build output), PR reviews; AI log 2026-12-19→22 | `956b241`, `4ae8100`, `cb65ce4`, `93717fd` (tests/revisions included) |
-| Delivery | This report and figures; presentation slides (pending); final packaging evidence (pending) | `0c65b0d` (draft report/evidence, rebased); final packaging commit `[TO BE ADDED]` |
+| Delivery | This report and figures; English presentation and slides PDF; demo script; final packaging and evidence index | `0c65b0d` (delivery-stage draft); release tag `v1.0.0` |
 
 The per-commit `git show` evidence files are stored under `docs/ai4se-evidence/git-show/`; the condensed stage exchanges are in `docs/ai4se-evidence/stage-exchanges.md`; and the saved build output is `docs/ai4se-evidence/mvn-verify-output.txt`. An index and caveats are in `docs/ai4se-evidence/README.md`.
 
@@ -663,16 +663,16 @@ smart-ticket/
     ├── api/  ai/  auth/  audit/  notification/  ticket/  HealthResourceTest.java
 ```
 
-### 7.5 Evidence files and commit outputs (delivery checklist)
+### 7.5 Submission evidence and commit outputs
 
-For final submission the team must add to the source-code folder:
+The submission includes:
 
 - the Markdown AI log (`docs/ai-usage-log.md`, plus the stage-by-stage English record/extracts);
 - saved `git show` output for each commit cited in Section 6 (at minimum `8f4a4f0`, `621d3dc`, `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, `e1db11a`, `93717fd`, `954fff8`, and the delivery draft `0c65b0d`);
-- the final report PDF and slides PDF in a separate documents folder;
+- this report's PDF and the English presentation PPTX/PDF in the documents folder, with the demo script;
 - container/deployment verification evidence (`docs/container-verification.md`, Section 5.4 and the saved Compose run) and the final tagged release.
 
-Remove any personal contact details, API keys or local-only outputs before packaging. The final ZIP must place source code and documents in separate folders and be submitted through Canvas.
+Keep API keys, local `.env` files and other secrets out of both folders. The final ZIP places source code and documents in separate folders and is submitted through Canvas; contact details appear only in the report because the assignment requires them.
 
 ### 7.6 References
 
@@ -684,4 +684,4 @@ Remove any personal contact details, API keys or local-only outputs before packa
 
 ---
 
-*End of draft. Items marked `[TO CONFIRM]` or `[TO BE ADDED]` must be completed before submission.*
+*End of report.*

@@ -123,17 +123,14 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 
 **Checks and evidence.** The draft was compared with the assignment PDF's required report order. Numerical claims (77 tests, 10 API paths, 54 AI tests) came from build output and repository inspection. All screenshot figures came from a browser run with no page errors. `docs/report/SmartTicket_Final_Report.md`; `docs/report/images/*.png`; `docs/ai-usage-log.md`; this file. First delivery-stage commit after the rebase: `0c65b0d`.
 
-**Pending before submission.**
+**Final delivery.** The team supplied its particulars (names, matriculation numbers, e-mail, phone) for the report. The final report is `docs/report/SmartTicket_Final_Report.pdf`; the English presentation is `docs/report/SmartTicket_Final_Presentation.pdf` with the editable `.pptx` and speaker script beside it. The two-folder submission ZIP and release tag `v1.0.0` complete the delivery.
 
-- Fill `[TO CONFIRM]` team particulars (full name as registered, matriculation numbers, e-mail, phone) and add other particulars if required.
-- Add the final packaging commit ID (the rebased delivery draft is `0c65b0d`) and its `git show` evidence when packaging is complete.
-- Ask Pang Leming to confirm whether any AI tools were used for the SPA, deployment or CI work and, if so, record them in `docs/ai-usage-log.md`. No such entry exists yet; the record must not invent one.
-- Fill in the final PDF/slides, team details and the final packaging ZIP after team review.
+**Record note.** The chronological log records AI use by Sun Mingkun and Lei Kai. No AI-usage entry for the frontend/deployment owner's SPA or Docker work was recorded; this report attributes only the recorded uses to AI.
 
 ---
 
-## Open log items (not yet answered)
+## Record notes
 
-1. **Frontend/deployment AI usage.** `docs/ai-usage-log.md` currently contains entries recorded by Sun Mingkun and Lei Kai only. Pang Leming's SPA and deployment ownership should be checked for actual AI usage and, if used, recorded by him. Absence from the current log is not evidence that AI was unused.
-2. **Final packaging commit.** The first delivery-stage commit after rebasing is `0c65b0d` (report, figures and stage log). Add the final packaging commit and its `git show` output after team review.
+1. **Frontend/deployment AI usage.** `docs/ai-usage-log.md` records entries by Sun Mingkun and Lei Kai only. No AI-usage entry for the frontend/deployment owner was recorded. Absence from the log is not proof that AI was unused, so the report makes no claim about it.
+2. **Final packaging.** The first delivery-stage commit after rebasing is `0c65b0d` (report, figures and stage log). The final report, presentation and submission package are delivered with release tag `v1.0.0`.
 3. **Live LLM re-check (resolved 2026-12-22).** After the redaction revision, `LiveAiIT` returned `LLM` and the full WildFly `/api/tickets` path returned `aiMode=LLM`, `aiModel=DeepSeek-V4.1-Flash`; evidence is in `docs/ai-live-evidence.md`.

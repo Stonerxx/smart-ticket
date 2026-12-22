@@ -29,10 +29,11 @@ Related evidence outside this folder:
 - `docs/ai-live-evidence.md` — first live call and the 22 December 2026 post-redaction re-check.
 - `docs/ai-usage-log.md` — chronological project-wide working record.
 
-## Pending evidence
+## Final delivery record
 
-- **Final packaging commit:** the first delivery-stage draft after rebasing is `0c65b0d`; the final documentation/packaging commit and its `git show` output will be added after team review.
-- **Frontend/deployment AI usage:** `docs/ai-usage-log.md` does not yet contain entries from the frontend/deployment owner; the owner should confirm whether AI was used and add honest entries if so.
+- **Final report:** `docs/report/SmartTicket_Final_Report.pdf` (with the Markdown source and figures in the same directory) and the English presentation `docs/report/SmartTicket_Final_Presentation.pdf` / `.pptx`. Release tag: `v1.0.0`.
+- **Delivery-stage commits:** `0c65b0d` is the first rebased report/evidence draft; later documentation commits record the reconciled test counts, container verification and final report. The report's evidence index cites the commits behind every stage.
+- **Frontend/deployment AI usage:** `docs/ai-usage-log.md` records AI use by Sun Mingkun and Lei Kai. No AI-usage entry for the frontend/deployment owner's SPA or Docker work was recorded; the report does not attribute any AI-generated output in that work to a tool.
 
 ## Generation
 
