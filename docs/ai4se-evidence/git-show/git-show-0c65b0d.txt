@@ -1,4 +1,4 @@
-commit ac6b3d1d95789ba24f596594388755013d238a67
+commit 0c65b0d2ccbe94743e9b8c07c70512551fb5c79c
 Author: 孙铭坤
 Date: 2026-12-21T22:55:50+08:00
 Subject: docs: draft English final report and AI4SE evidence
@@ -6,10 +6,10 @@ Subject: docs: draft English final report and AI4SE evidence
 
 
 diff --git a/README.md b/README.md
-index db3c55c..0a65c1a 100644
+index 72b2763..a09b177 100644
 --- a/README.md
 +++ b/README.md
-@@ -188,3 +188,5 @@ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约
+@@ -274,3 +274,5 @@ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约
  - [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
  - [前端接口对接说明（SPA）](docs/web-integration.md)
  - [OpenAPI v1 契约](src/main/webapp/openapi.yaml)

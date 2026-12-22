@@ -1,7 +1,7 @@
-commit 1eb6b7e69c767ffc9b5cbae127954d81377a3475
-Author: 孙铭坤
-Date: 2026-12-21T21:31:18+08:00
-Subject: fix(web): polish interface copy and unread badge
+commit e1db11a2f20f614e952d3535d73f21e7e2514838
+Author: Stonerxx
+Date: 2026-12-22T10:40:17+08:00
+Subject: fix(web): polish interface copy and unread badge (#13)
 
 
 

@@ -1,0 +1,421 @@
+commit 954fff85effd4423663173c2626494738309055d
+Author: pangleming
+Date: 2026-12-22T15:08:37+08:00
+Subject: feat(deploy): Docker Compose 容器化（WildFly 31 + PostgreSQL 16，多阶段构建） (#16)
+
+
+
+diff --git a/.dockerignore b/.dockerignore
+new file mode 100644
+index 0000000..c79662f
+--- /dev/null
++++ b/.dockerignore
+@@ -0,0 +1,13 @@
++# 构建上下文排除：加快上下文传输，避免本地敏感文件被意外烤进镜像
++.git/
++.idea/
++.vscode/
++target/
++data/
++docs/
++*.md
++*.log
++
++# 绝不把本地环境配置带入构建上下文（口令与 Key 只应经 env 注入）
++.env
++.env.*
+diff --git a/Dockerfile b/Dockerfile
+new file mode 100644
+index 0000000..0e15b25
+--- /dev/null
++++ b/Dockerfile
+@@ -0,0 +1,77 @@
++# =====================================================================
++# SmartTicket 应用镜像（多阶段构建）
++#
++#   阶段 1（build）  ：Maven + JDK 17 编译打包 smart-ticket.war，
++#                      并下载 PostgreSQL JDBC 驱动 jar；
++#   阶段 2（运行时） ：WildFly 31.0.1.Final，部署 WAR 到根上下文 /，
++#                      注册 PostgreSQL JDBC 驱动模块，启动时由
++#                      entrypoint.sh 配置 JTA 数据源 SmartTicketDS。
++#
++# 本地构建：docker build -t smart-ticket:local .
++# 一键运行：docker compose up --build（见 compose.yaml 与 README）
++# =====================================================================
++
++# ---------- 阶段 1：构建 WAR ----------
++FROM maven:3.9-eclipse-temurin-17 AS build
++
++WORKDIR /workspace
++
++# 先只复制 pom.xml 预热 Maven 依赖缓存：
++# 源码改动不会触发重新下载全部依赖，加快重复构建。
++COPY pom.xml ./
++# dependency:go-offline 无法覆盖全部 test 依赖，失败不影响后续构建（容忍）。
++RUN mvn -B -ntp dependency:go-offline || true
++
++# 再复制源码并打包。
++# 单元测试在 CI 中执行；镜像构建只负责产出 WAR，跳过测试缩短构建时间。
++COPY src ./src
++RUN mvn -B -ntp clean package -DskipTests
++
++# 下载 PostgreSQL JDBC 驱动（42.7.4 支持 PostgreSQL 16 + Java 17），
++# 供运行阶段注册为 WildFly 模块 com.postgresql。
++RUN mvn -B -ntp dependency:copy \
++      -Dartifact=org.postgresql:postgresql:42.7.4 \
++      -DoutputDirectory=/tmp/drivers
++
++# ---------- 阶段 2：WildFly 31 运行时 ----------
++# quay.io/wildfly/wildfly 的版本 tag 带 JDK 后缀（如 31.0.1.Final-jdk17），
++# 这里固定 jdk17 版本，与项目的 Java 17 基线一致。
++# 该镜像（CentOS 7 基座）已自带 curl，HEALTHCHECK 直接使用，无需额外安装。
++FROM quay.io/wildfly/wildfly:31.0.1.Final-jdk17
++
++# 注册 PostgreSQL JDBC 驱动模块。
++# 该步骤不依赖任何环境变量，可以在构建期固化进镜像：
++#   module add 是 jboss-cli 的离线命令，不需要先启动服务器。
++COPY --from=build /tmp/drivers/postgresql-42.7.4.jar /tmp/postgresql-jdbc.jar
++# module add 会把驱动复制进模块目录；源 jar 因属主为 root 无法被 jboss 用户
++# 从 /tmp 删除，但留在镜像里无害（约 1MB），故不执行 rm。
++RUN /opt/jboss/wildfly/bin/jboss-cli.sh \
++      --command="module add --name=com.postgresql --resources=/tmp/postgresql-jdbc.jar --dependencies=javax.api,javax.transaction.api"
++
++# 部署应用 WAR（jboss-web.xml 声明根上下文 /，访问 http://localhost:8080/）。
++# WAR 放到 extra 目录（构建时 root 写入，运行时只读）；
++# entrypoint 会在数据源就绪后以 jboss 用户 cp 进 deployments。
++# 不能直接 COPY 进 deployments：root 属主的 WAR 会导致运行时
++# 部署扫描器（jboss 用户）无法创建/清理旁边的标记文件。
++COPY --from=build /workspace/target/smart-ticket.war \
++     /opt/jboss/wildfly/extra/smart-ticket.war
++
++# 数据源配置资产：
++#   - CLI 模板：含 @@JDBC_URL@@ / @@DB_USER@@ / @@DB_PASS@@ 占位符，
++#     启动时由 entrypoint.sh 用环境变量渲染后写入 standalone.xml；
++#   - entrypoint.sh：容器启动入口，先配数据源、后启动服务。
++COPY docker/configure-datasource-postgres.cli.template \
++     /opt/jboss/wildfly/extra/configure-datasource.cli.template
++COPY --chmod=0755 docker/entrypoint.sh \
++     /opt/jboss/wildfly/extra/entrypoint.sh
++
++EXPOSE 8080
++
++# 应用健康检查：WildFly 启动 + JPA 建表需要时间，
++# start_period 放宽到 120s，之后每 15s 检查一次 /api/health。
++HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=10 \
++  CMD curl -fsS http://localhost:8080/api/health || exit 1
++
++# 启动顺序（见 docker/entrypoint.sh）：
++#   校验环境变量 → 后台启动 WildFly → --connect 配置数据源 → 部署 WAR → 前台等待。
++ENTRYPOINT ["/opt/jboss/wildfly/extra/entrypoint.sh"]
+diff --git a/README.md b/README.md
+index 1579768..72b2763 100644
+--- a/README.md
++++ b/README.md
+@@ -121,11 +121,17 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预
+ ├── .env.example
+ ├── .gitattributes
+ ├── .gitignore
++├── Dockerfile
++├── compose.yaml
++├── docker/
++│   ├── configure-datasource-h2.cli
++│   ├── configure-datasource-postgres.cli.template
++│   └── entrypoint.sh
+ ├── pom.xml
+ └── README.md
+ ```
+ 
+-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；跨模块 API 测试已在 H2 验证，Docker/PostgreSQL 待联调。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
++当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；跨模块 API 测试已在 H2 验证，Docker/PostgreSQL 链路已在容器环境验证（含重启持久化）。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+ 
+ ## 快速开始
+ 
+@@ -139,11 +145,84 @@ mvn clean test
+ mvn clean package
+ ```
+ 
+-### 本地运行（后端）
++### 部署与运行
+ 
+-应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。后端已在 WildFly 31.0.1.Final + Java 17 + 本地 H2 数据源下验证；运行前需要在 WildFly 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地 H2 / 最终 PostgreSQL），然后部署 `target/smart-ticket.war`。数据源脚本、Compose 和完整启动说明由部署负责人补充。
++应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`：SPA 位于 `http://localhost:8080/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。两种运行环境共用同一 WAR 与 JNDI 数据源名 `java:jboss/datasources/SmartTicketDS`，schema 由 JPA 自动建表，切换环境无需改应用代码。
+ 
+-当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知，容器化仍待验证。
++#### 方式一：Docker Compose（推荐，完整演示/验收环境）
++
++前置：Docker Desktop 或 Docker Engine + Compose v2，内存建议 6 GB 以上（WildFly + PostgreSQL）。
++
++```bash
++cp .env.example .env   # 按需修改 POSTGRES_PASSWORD；.env 已被 gitignore，禁止提交
++docker compose up --build
++```
++
++首次构建包含容器内 Maven 打包（几分钟），之后应用约 20 秒内就绪。拓扑：
++
++- `postgres`：PostgreSQL 16，数据存命名卷 `pgdata`（只有 `down -v` 才清空），`pg_isready` 健康检查；
++- `app`：由仓库根 [Dockerfile](Dockerfile) 多阶段构建，启动时 `docker/entrypoint.sh` 先注册 PostgreSQL 数据源、再部署 WAR，保证 JPA 建表时数据库已就绪。
++
++**验收清单**（干净环境下逐条可复现）：
++
++```bash
++curl -s http://localhost:8080/api/health          # {"status":"UP",...}
++```
++
++1. 浏览器打开 `http://localhost:8080/`，用 `employee / employee123` 登录并提交工单；
++2. 退出后用 `admin / admin123` 登录，在待审批队列通过或驳回并填意见；
++3. 回到 `employee` 查看工单状态、审计时间线与通知（自动生成）；
++4. 持久化验证：`docker compose down && docker compose up -d`（不带 `-v`）后重新登录，工单与通知应原样保留。
++
++常用命令：
++
++| 命令 | 用途 |
++| --- | --- |
++| `docker compose up --build -d` | 后台重建并启动 |
++| `docker compose logs -f app` | 跟踪应用启动与 `[entrypoint]` 日志 |
++| `docker compose restart app` | 仅重启应用（数据库保留） |
++| `docker compose down` | 停止并移除容器，保留数据卷 |
++| `docker compose down -v` | 连 PostgreSQL 数据一起清空（慎用） |
++
++#### 方式二：本地 WildFly + H2（开发调试，不依赖 Docker）
++
++前置：JDK 17、Maven 3.9+、[WildFly 31.0.1.Final](https://www.wildfly.org/downloads/)，解压后记为 `$WILDFLY_HOME`。
++
++```bash
++mvn clean package
++
++# 终端 1：启动 WildFly
++$WILDFLY_HOME/bin/standalone.sh
++
++# 终端 2：注册 H2 数据源（首次一次即可，配置持久化）
++$WILDFLY_HOME/bin/jboss-cli.sh --connect --file=docker/configure-datasource-h2.cli
++
++# 部署应用
++cp target/smart-ticket.war $WILDFLY_HOME/standalone/deployments/
++```
++
++访问 `http://localhost:8080/`。H2 使用内存库（`jdbc:h2:mem:smartticket`），WildFly 重启后数据清空；如需保留演示数据，改用 Compose + PostgreSQL 路径。AI 环境变量需在 WildFly 启动前注入进程环境（见「AI 评估与验证」）。
++
++#### H2 / PostgreSQL 环境切换
++
++| 环境 | 数据源注册方式 | 适用 |
++| --- | --- | --- |
++| 本地 H2 | `docker/configure-datasource-h2.cli`（手动执行一次） | 日常开发调试 |
++| 容器 PostgreSQL | 启动时由 `docker/entrypoint.sh` 自动渲染并执行 `docker/configure-datasource-postgres.cli.template` | 演示 / 验收 |
++
++两个脚本注册的是同一个 JNDI 名，应用侧零改动；PostgreSQL 连接信息来自 `.env`（`POSTGRES_HOST/PORT` 由 Compose 注入容器网络），切换环境只换数据源脚本，不改代码与配置。
++
++#### 环境变量
++
++完整约定见 [.env.example](.env.example)；`.env` 仅存本地，禁止提交。
++
++| 变量 | 默认 | 说明 |
++| --- | --- | --- |
++| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `smartticket` / `smartticket` / 需修改 | Compose 数据库与应用数据源共用；`POSTGRES_PASSWORD` 仅支持字母数字，避免 `&` `\|` `\` 等 `sed` 特殊字符 |
++| `POSTGRES_HOST` / `POSTGRES_PORT` | `postgres` / `5432` | 由 compose 注入应用容器，本地 H2 环境不需要 |
++| `SMARTTICKET_AI_PROVIDER` | `mock` | 离线可用；其余 AI 变量见「AI 评估与验证」 |
++
++当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知。容器化链路（多阶段构建、Compose、PostgreSQL 数据源、重启持久化）已在本机验证通过。
+ 
+ ### 自动化测试（JDK 17）
+ 
+diff --git a/compose.yaml b/compose.yaml
+new file mode 100644
+index 0000000..be258f3
+--- /dev/null
++++ b/compose.yaml
+@@ -0,0 +1,56 @@
++# =====================================================================
++# SmartTicket 本地/演示环境：应用（WildFly 31 + WAR）+ PostgreSQL 16
++#
++# 使用方式（首次需先创建本地环境文件，.env 已被 gitignore，禁止提交）：
++#   cp .env.example .env
++#   docker compose up --build
++#
++# 应用就绪后访问 http://localhost:8080/
++# 健康检查：curl http://localhost:8080/api/health
++# 验证数据持久化：docker compose down && docker compose up -d（不带 -v，保留卷）
++# =====================================================================
++services:
++  # PostgreSQL 16：最终持久化数据库
++  postgres:
++    image: postgres:16
++    # 只显式传入数据库必需的三个变量，避免一并拿到 .env 里的应用密钥
++    # （如 SMARTTICKET_AI_API_KEY）。compose 不自动展开 .env，
++    # 只有 env_file 会把整个文件注入，故改用 environment 白名单。
++    environment:
++      POSTGRES_DB: ${POSTGRES_DB}
++      POSTGRES_USER: ${POSTGRES_USER}
++      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
++    volumes:
++      # 命名卷：数据不随容器重建丢失；只有 compose down -v 才会清空
++      - pgdata:/var/lib/postgresql/data
++    healthcheck:
++      # $$ 是 compose 对 $ 的转义，实际在容器内执行：
++      # pg_isready -U $POSTGRES_USER -d $POSTGRES_DB
++      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
++      interval: 5s
++      timeout: 3s
++      retries: 30
++    restart: unless-stopped
++
++  # WildFly 31 应用容器（由仓库根目录 Dockerfile 构建）
++  app:
++    build: .
++    image: smart-ticket:local
++    # .env 同时提供 SMARTTICKET_AI_* 与 POSTGRES_* 给应用进程
++    env_file: .env
++    environment:
++      # compose 内部网络中数据库服务的主机名与端口；
++      # entrypoint.sh 会用这些值渲染数据源连接串。
++      POSTGRES_HOST: postgres
++      POSTGRES_PORT: "5432"
++    ports:
++      - "8080:8080"
++    depends_on:
++      # 等待 PostgreSQL 健康后再启动应用，
++      # 避免 JPA 建表时数据库尚未就绪。
++      postgres:
++        condition: service_healthy
++    restart: unless-stopped
++
++volumes:
++  pgdata:
+diff --git a/docker/configure-datasource-h2.cli b/docker/configure-datasource-h2.cli
+new file mode 100644
+index 0000000..d4a681e
+--- /dev/null
++++ b/docker/configure-datasource-h2.cli
+@@ -0,0 +1,13 @@
++# =====================================================================
++# 本地开发用：H2 内存数据源 SmartTicketDS（无需 Docker）
++# 用法（WildFly 31 本机运行、尚未部署 WAR 时）：
++#   /path/to/wildfly/bin/jboss-cli.sh --connect --file=docker/configure-datasource-h2.cli
++# 注意：
++#   - WildFly 默认配置已内置 h2 驱动（driver-name=h2），无需再注册模块；
++#   - 必须在部署 WAR 之前执行，否则 JPA 部署阶段找不到数据源会失败；
++#   - 内存库重启即清空；脚本重复执行会因数据源已存在而报错，属正常现象。
++# =====================================================================
++echo Adding H2 in-memory datasource SmartTicketDS
++data-source add --name=SmartTicketDS --jndi-name=java:jboss/datasources/SmartTicketDS --driver-name=h2 --connection-url=jdbc:h2:mem:smartticket;DB_CLOSE_DELAY=-1 --user-name=sa --password=sa --min-pool-size=1 --max-pool-size=10
++echo Testing connection
++/subsystem=datasources/data-source=SmartTicketDS:test-connection-in-pool
+diff --git a/docker/configure-datasource-postgres.cli.template b/docker/configure-datasource-postgres.cli.template
+new file mode 100644
+index 0000000..db78b0b
+--- /dev/null
++++ b/docker/configure-datasource-postgres.cli.template
+@@ -0,0 +1,16 @@
++# =====================================================================
++# PostgreSQL 数据源配置模板（SmartTicketDS）
++# 说明：
++#   - 本文件不是可直接执行的 CLI 脚本，@@...@@ 占位符由容器 entrypoint.sh
++#     在启动时用环境变量渲染后，经 jboss-cli --connect 执行；
++#   - 驱动模块 com.postgresql 已在镜像构建期注册（见 Dockerfile），
++#     这里只注册驱动描述符与数据源；
++#   - 最后一步 test-connection 会真实连库，数据库不可达时配置失败、
++#     容器退出重启，便于快速暴露问题。
++# =====================================================================
++echo Registering PostgreSQL JDBC driver descriptor
++/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=com.postgresql,driver-xa-datasource-class-name=org.postgresql.xa.PGXADataSource)
++echo Adding datasource SmartTicketDS
++data-source add --name=SmartTicketDS --jndi-name=java:jboss/datasources/SmartTicketDS --driver-name=postgresql --connection-url=@@JDBC_URL@@ --user-name=@@DB_USER@@ --password=@@DB_PASS@@ --min-pool-size=1 --max-pool-size=10 --enabled=true
++echo Testing connection to the database
++/subsystem=datasources/data-source=SmartTicketDS:test-connection-in-pool
+diff --git a/docker/entrypoint.sh b/docker/entrypoint.sh
+new file mode 100644
+index 0000000..b45e466
+--- /dev/null
++++ b/docker/entrypoint.sh
+@@ -0,0 +1,92 @@
++#!/bin/bash
++# =====================================================================
++# SmartTicket 容器启动脚本
++#
++# 目标：保证 WildFly 在“数据源已就绪”之后才部署应用 WAR。
++# 原因：JPA 在部署阶段就要连接数据源执行 schema update；如果先部署 WAR、
++#       后配数据源，首次部署会失败并留下 .failed 标记，之后不会自动重试。
++#
++# 说明：本镜像的 jboss-cli 不支持 --embed-server，因此采用
++#       “后台启动服务 → --connect 配置 → 放回 WAR → 前台等待”的方式。
++#
++# 流程：
++#   1. 校验必需环境变量，缺失立即失败（快速暴露配置问题）；
++#   2. 把 WAR 移出 deployments 目录并后台启动 WildFly（空部署目录）；
++#   3. 轮询等待管理接口就绪（最长 150 秒）；
++#   4. 若 SmartTicketDS 尚未配置（首次启动），渲染 CLI 模板并通过
++#      --connect 执行；容器重启时配置已持久化在 standalone.xml，自动跳过；
++#   5. 把 WAR 移回 deployments，部署扫描器自动部署应用；
++#   6. trap 转发信号并 wait 前台等待服务进程。
++# =====================================================================
++set -euo pipefail
++
++WF_HOME=/opt/jboss/wildfly
++DEPLOY_DIR="$WF_HOME/standalone/deployments"
++CLI_TEMPLATE="$WF_HOME/extra/configure-datasource.cli.template"
++CLI_FILE=/tmp/configure-datasource.cli
++WAR=smart-ticket.war
++
++# ---- 1. 校验必需环境变量 ----
++for var in POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD; do
++  if [ -z "${!var:-}" ]; then
++    echo "[entrypoint] Missing required environment variable: $var" >&2
++    exit 1
++  fi
++done
++
++# ---- 2. 后台启动 WildFly ----
++# WAR 存放在 $WF_HOME/extra（镜像内只读位置），deployments 目录启动时为空，
++# 因此无需先把 WAR 暂移出去。
++# 清理上次异常退出留下的部署标记，避免应用被扫描器跳过
++rm -f "$DEPLOY_DIR/$WAR.failed" "$DEPLOY_DIR/$WAR.isdeploying" 2>/dev/null || true
++
++"$WF_HOME/bin/standalone.sh" -b 0.0.0.0 &
++SERVER_PID=$!
++trap 'kill "$SERVER_PID" 2>/dev/null || true' TERM INT
++
++# ---- 3. 等待管理接口就绪（最长 150 秒） ----
++echo "[entrypoint] Waiting for WildFly management interface ..."
++ready=0
++for _ in $(seq 1 75); do
++  state=$("$WF_HOME/bin/jboss-cli.sh" --connect \
++            --command=':read-attribute(name=server-state)' 2>/dev/null || true)
++  if echo "$state" | grep -q '"running"'; then
++    ready=1
++    break
++  fi
++  sleep 2
++done
++if [ "$ready" != "1" ]; then
++  echo "[entrypoint] WildFly did not become ready within 150s." >&2
++  exit 1
++fi
++
++# ---- 4. 配置数据源（幂等：重启时 standalone.xml 已含配置则跳过） ----
++if "$WF_HOME/bin/jboss-cli.sh" --connect \
++     --command='/subsystem=datasources/data-source=SmartTicketDS:read-attribute(name=enabled)' \
++     >/dev/null 2>&1; then
++  echo "[entrypoint] SmartTicketDS already configured; reusing it."
++else
++  echo "[entrypoint] Registering PostgreSQL datasource SmartTicketDS ..."
++  # 渲染 CLI 模板：用环境变量替换 @@...@@ 占位符。
++  # 注意：口令请使用字母数字字符，避免 sed 特殊字符（& | \）带来的替换问题。
++  sed -e "s|@@JDBC_URL@@|jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}|" \
++      -e "s|@@DB_USER@@|${POSTGRES_USER}|" \
++      -e "s|@@DB_PASS@@|${POSTGRES_PASSWORD}|" \
++      "$CLI_TEMPLATE" > "$CLI_FILE"
++  "$WF_HOME/bin/jboss-cli.sh" --connect --file="$CLI_FILE"
++  # 清理临时渲染文件，不留含口令的明文
++  rm -f "$CLI_FILE"
++fi
++
++# ---- 5. 把 WAR 复制进部署目录，部署扫描器自动部署 ----
++# cp（而非 mv）：源文件在 extra 目录归 root 所有，jboss 用户只能读不能删；
++# 目标文件由 cp 以 jboss 用户创建，属主正确。
++if [ ! -f "$DEPLOY_DIR/$WAR" ]; then
++  cp "$WF_HOME/extra/$WAR" "$DEPLOY_DIR/$WAR"
++  echo "[entrypoint] $WAR copied to deployments; scanner will deploy it."
++fi
++
++# ---- 6. 前台等待服务进程，保持容器运行 ----
++echo "[entrypoint] WildFly is running. App will be at http://localhost:8080/"
++wait "$SERVER_PID"
