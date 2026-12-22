@@ -201,7 +201,7 @@ $WILDFLY_HOME/bin/jboss-cli.sh --connect --file=docker/configure-datasource-h2.c
 cp target/smart-ticket.war $WILDFLY_HOME/standalone/deployments/
 ```
 
-访问 `http://localhost:8080/`。H2 数据保存在 `$WILDFLY_HOME/standalone/data`，重启保留；删除该目录即重置演示数据。AI 环境变量需在 WildFly 启动前注入进程环境（见「AI 评估与验证」）。
+访问 `http://localhost:8080/`。H2 使用内存库（`jdbc:h2:mem:smartticket`），WildFly 重启后数据清空；如需保留演示数据，改用 Compose + PostgreSQL 路径。AI 环境变量需在 WildFly 启动前注入进程环境（见「AI 评估与验证」）。
 
 #### H2 / PostgreSQL 环境切换
 
@@ -218,7 +218,7 @@ cp target/smart-ticket.war $WILDFLY_HOME/standalone/deployments/
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `smartticket` / `smartticket` / 需修改 | Compose 数据库与应用数据源共用 |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `smartticket` / `smartticket` / 需修改 | Compose 数据库与应用数据源共用；`POSTGRES_PASSWORD` 仅支持字母数字，避免 `&` `\|` `\` 等 `sed` 特殊字符 |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | `postgres` / `5432` | 由 compose 注入应用容器，本地 H2 环境不需要 |
 | `SMARTTICKET_AI_PROVIDER` | `mock` | 离线可用；其余 AI 变量见「AI 评估与验证」 |
 

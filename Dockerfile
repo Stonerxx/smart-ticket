@@ -73,5 +73,5 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=10 \
   CMD curl -fsS http://localhost:8080/api/health || exit 1
 
 # 启动顺序（见 docker/entrypoint.sh）：
-#   校验环境变量 → 暂移 WAR → embed-server 配置数据源 → 放回 WAR → 启动。
+#   校验环境变量 → 后台启动 WildFly → --connect 配置数据源 → 部署 WAR → 前台等待。
 ENTRYPOINT ["/opt/jboss/wildfly/extra/entrypoint.sh"]

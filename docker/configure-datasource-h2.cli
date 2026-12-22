@@ -10,4 +10,4 @@
 echo Adding H2 in-memory datasource SmartTicketDS
 data-source add --name=SmartTicketDS --jndi-name=java:jboss/datasources/SmartTicketDS --driver-name=h2 --connection-url=jdbc:h2:mem:smartticket;DB_CLOSE_DELAY=-1 --user-name=sa --password=sa --min-pool-size=1 --max-pool-size=10
 echo Testing connection
-/subsystem=datasources/data-source=SmartTicketDS:test-connection-in-datasource
+/subsystem=datasources/data-source=SmartTicketDS:test-connection-in-pool

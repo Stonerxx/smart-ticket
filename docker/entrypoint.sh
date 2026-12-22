@@ -75,6 +75,8 @@ else
       -e "s|@@DB_PASS@@|${POSTGRES_PASSWORD}|" \
       "$CLI_TEMPLATE" > "$CLI_FILE"
   "$WF_HOME/bin/jboss-cli.sh" --connect --file="$CLI_FILE"
+  # 清理临时渲染文件，不留含口令的明文
+  rm -f "$CLI_FILE"
 fi
 
 # ---- 5. 把 WAR 复制进部署目录，部署扫描器自动部署 ----

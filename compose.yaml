@@ -13,8 +13,13 @@ services:
   # PostgreSQL 16：最终持久化数据库
   postgres:
     image: postgres:16
-    # .env 提供 POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD
-    env_file: .env
+    # 只显式传入数据库必需的三个变量，避免一并拿到 .env 里的应用密钥
+    # （如 SMARTTICKET_AI_API_KEY）。compose 不自动展开 .env，
+    # 只有 env_file 会把整个文件注入，故改用 environment 白名单。
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       # 命名卷：数据不随容器重建丢失；只有 compose down -v 才会清空
       - pgdata:/var/lib/postgresql/data
