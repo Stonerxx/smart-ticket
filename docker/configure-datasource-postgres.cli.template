@@ -1,0 +1,16 @@
+# =====================================================================
+# PostgreSQL 数据源配置模板（SmartTicketDS）
+# 说明：
+#   - 本文件不是可直接执行的 CLI 脚本，@@...@@ 占位符由容器 entrypoint.sh
+#     在启动时用环境变量渲染后，经 jboss-cli --connect 执行；
+#   - 驱动模块 com.postgresql 已在镜像构建期注册（见 Dockerfile），
+#     这里只注册驱动描述符与数据源；
+#   - 最后一步 test-connection 会真实连库，数据库不可达时配置失败、
+#     容器退出重启，便于快速暴露问题。
+# =====================================================================
+echo Registering PostgreSQL JDBC driver descriptor
+/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql,driver-module-name=com.postgresql,driver-xa-datasource-class-name=org.postgresql.xa.PGXADataSource)
+echo Adding datasource SmartTicketDS
+data-source add --name=SmartTicketDS --jndi-name=java:jboss/datasources/SmartTicketDS --driver-name=postgresql --connection-url=@@JDBC_URL@@ --user-name=@@DB_USER@@ --password=@@DB_PASS@@ --min-pool-size=1 --max-pool-size=10 --enabled=true
+echo Testing connection to the database
+/subsystem=datasources/data-source=SmartTicketDS:test-connection-in-pool
