@@ -58,7 +58,7 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 | `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
 | `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
 | `src/main/webapp/WEB-INF/web.xml` | Session Cookie、超时和跟踪模式配置 | 孙铭坤 | 已创建 |
-| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 认证/工单单测已扩充，API 集成测试待补充 |
+| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 单元测试和跨模块 API 测试已在本地 H2 环境验证 |
 | `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 待实现 |
 | `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 已创建 |
 
@@ -257,7 +257,7 @@ SMARTTICKET_AI_TIMEOUT_SECONDS
 
 测试归属：每个模块主责人补本模块测试；雷凯搭建测试基础设施、定义 API 测试用例并评审质量。测试不能只覆盖正常路径，至少覆盖：未登录、员工访问他人资源、重复审批、驳回/通过后的状态、AI 超时/非法 JSON/缺字段、空标题/超长输入。`mvn test` 应可运行单元测试；集成测试的运行方式在 D1 确定并写入 README，不能依赖未提交的本地配置。
 
-当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试由测试工作包继续补充。
+当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试使用 `mvn -Papi-it verify` 对已部署实例执行，见[测试说明](testing.md)。
 
 ## 11. 风险与待验证事项
 
