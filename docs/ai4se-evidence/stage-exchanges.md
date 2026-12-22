@@ -65,14 +65,18 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
    **Team decision.** Adopted async events after commit with `REQUIRES_NEW` observers. Audit details use fixed text and notifications contain only ticket ID/status wording, not ticket text or approval comments. Administrators get a notification on submission; the submitter gets one on the decision. Observer failure is logged and must not roll back the business transaction.
 **Check / evidence.** `mvn verify` (77 tests after the later test work package); WildFly/H2 integration test; browser checks. Source under `src/main/java/com/cst3492/ticket/{audit,notification}`; `docs/async-verification.md`; commit `cb65ce4`.
 
-4. **Prompt (condensed, 2026-12-20, Pang Leming's SPA work package).** The frontend was implemented as a same-origin SPA covering login, employee submission/tracking, admin review, audit and notifications, with loading/empty/error states and responsive styling.
+4. **Prompt (condensed, 2026-12-21, Pang Leming / Trae GLM-5.3-Flash).** The frontend was implemented as a same-origin SPA covering login, employee submission/tracking, admin review, audit and notifications, with loading/empty/error states and responsive styling. The AI generated the native ES-module SPA skeleton from the OpenAPI contract; the team reviewed the generated views, error mappings and states.
    **Team decision.** Kept the no-build native ES-module design. The frontend initially included an automatic mock fallback for not-yet-implemented audit/notification endpoints; after the real endpoints were available, the team **rejected** that fallback in PR #12 and removed it. Errors now surface with retry instead of displaying demo data.
-   **Check / evidence.** Team review; `mvn verify`; Chromium tests for 404/501/network failure; screenshots in `docs/report/images/`. Commit `cc98f4a` (SPA). *AI usage for the original SPA implementation has not yet been recorded by its owner; see "Open log items" below.*
+   **Check / evidence.** Team review; `mvn verify`; Chromium tests for 404/501/network failure; screenshots in `docs/report/images/`. Commit `cc98f4a` (SPA). AI usage row and verification: `docs/ai-usage-log.md`, 2026-12-21 "前端实现", Pang Leming / Trae.
 
 5. **Prompt (excerpt, translated, 2026-12-21).** "Front end: please look at whether it can be polished. There seem to be many unimportant words; also the notification red dot seems abnormal."
    **AI contribution.** Trimmed course labels and explanatory/technical filler from login, workbench, ticket, admin and notification screens while preserving AI-review, status, validation and error messages. Diagnosed the badge bug: `.badge { display: inline-flex }` overrode the HTML `hidden` attribute, so the old count stayed visible. Added `[hidden] { display: none !important; }` and clear the count text at zero.
    **Team decision.** Adopted as PR #13 (`1eb6b7e`, open for review at the time of writing). Verified with WildFly + Playwright: no unread → `display:none`, count empty; one unread → `1`; mark-read → hidden/empty; no uncaught JS errors.
    **Check / evidence.** PR #13, merged as `e1db11a`; `src/main/webapp/app/styles/app.css`, `app/components/layout.js`, views; `docs/ai-usage-log.md`; screenshots.
+
+6. **Prompt (condensed, 2026-12-22, Pang Leming / Trae GLM-5.3-Flash).** "Produce the containerization package for this WildFly 31 + PostgreSQL 16 app: multi-stage Dockerfile, Compose, startup entrypoint, datasource scripts, ignore file and deployment documentation."
+   **AI contribution.** Initial `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh`, H2 and PostgreSQL datasource scripts, `.dockerignore` and README deployment instructions. Pang logged that he corrected generated assumptions after testing: no `microdnf` in the image, no `--embed-server` in the container's `jboss-cli`, and WAR owned by root had to be copied at runtime.
+   **Team decision.** Accepted the "register datasource before WAR deployment" order and the named-volume/health-check design. In PR #16 review the team then required the CLI operation fix (`test-connection-in-pool`), correct H2 persistence documentation, database-only environment whitelist and temporary CLI-file cleanup; Trae's revision was accepted after checks. The merged commit is `954fff8`; the local Compose run is in `docs/container-verification.md`. AI usage rows: `docs/ai-usage-log.md`, 2026-12-22 "容器化实现" and "代码评审修订".
 
 **Follow-up instructions incorporated during implementation.**
 
@@ -123,14 +127,14 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 
 **Checks and evidence.** The draft was compared with the assignment PDF's required report order. Numerical claims (77 tests, 10 API paths, 54 AI tests) came from build output and repository inspection. All screenshot figures came from a browser run with no page errors. `docs/report/SmartTicket_Final_Report.md`; `docs/report/images/*.png`; `docs/ai-usage-log.md`; this file. First delivery-stage commit after the rebase: `0c65b0d`.
 
-**Final delivery.** The team supplied its particulars (names, matriculation numbers, e-mail, phone) for the report. The final report is `docs/report/SmartTicket_Final_Report.pdf`; the English presentation is `docs/report/SmartTicket_Final_Presentation.pdf` with the editable `.pptx` and speaker script beside it. The two-folder submission ZIP and release tag `v1.0.0` complete the delivery.
+**Final delivery.** The team supplied its particulars (names, matriculation numbers, e-mail, phone) for the report. The final report is `docs/report/SmartTicket_Final_Report.pdf`; the English presentation is `docs/report/SmartTicket_Final_Presentation.pdf` with the editable `.pptx` and speaker script beside it. The two-folder submission ZIP and release tag `v1.0.0` complete the delivery. Pang Leming's Trae entries for the SPA and containerization work were added in `efb8ab4` and merged into this reconciled branch.
 
-**Record note.** The chronological log records AI use by Sun Mingkun and Lei Kai. No AI-usage entry for the frontend/deployment owner's SPA or Docker work was recorded; this report attributes only the recorded uses to AI.
+**Record note.** The chronological log records AI use by all three members: Sun Mingkun and Lei Kai (DeepSeek Harness / OpenAI Codex), and Pang Leming (Trae GLM-5.3-Flash for the SPA and containerization, including review revisions).
 
 ---
 
 ## Record notes
 
-1. **Frontend/deployment AI usage.** `docs/ai-usage-log.md` records entries by Sun Mingkun and Lei Kai only. No AI-usage entry for the frontend/deployment owner was recorded. Absence from the log is not proof that AI was unused, so the report makes no claim about it.
+1. **Frontend/deployment AI usage.** Pang Leming recorded his Trae usage for the SPA and containerization work in `docs/ai-usage-log.md`; his rows were added in commit `efb8ab4` and merged into the reconciled branch. The report's AI4SE section now describes these contributions and the team's review-driven revisions.
 2. **Final packaging.** The first delivery-stage commit after rebasing is `0c65b0d` (report, figures and stage log). The final report, presentation and submission package are delivered with release tag `v1.0.0`.
 3. **Live LLM re-check (resolved 2026-12-22).** After the redaction revision, `LiveAiIT` returned `LLM` and the full WildFly `/api/tickets` path returned `aiMode=LLM`, `aiModel=DeepSeek-V4.1-Flash`; evidence is in `docs/ai-live-evidence.md`.

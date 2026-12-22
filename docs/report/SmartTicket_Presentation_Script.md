@@ -91,7 +91,7 @@ The MVP still lacks CSRF protection, Secure cookies over HTTPS, rate limiting an
 
 This is our AI4SE record. It is not a list of prompts; it is a trace from the assignment brief to the evidence.
 
-At requirements, AI helped turn the brief into a one-week MVP and the team froze the scope. At design, it drafted the OpenAPI contract, Swagger entry and architecture notes, which the team accepted after review. During implementation it generated backend modules, tests, the AI provider and some frontend revisions; the team reviewed the output and rejected parts of it. For testing and review, AI helped propose failure-path tests and acted as an extra reviewer. In delivery, it helped draft this report and the evidence pack.
+At requirements, AI helped turn the brief into a one-week MVP and the team froze the scope. At design, it drafted the OpenAPI contract, Swagger entry and architecture notes, which the team accepted after review. During implementation DeepSeek and Codex generated backend modules, tests, the AI provider and async features; Trae, used by Pang, drafted the SPA and the containerization files. The team reviewed every draft and rejected parts of it, including the temporary frontend mock fallback. For testing and review, AI helped propose failure-path tests and acted as an extra reviewer. In delivery, it helped draft this report and the evidence pack.
 
 Every stage has an artifact, a human decision and a commit. The chronological record is `docs/ai-usage-log.md`; the curated stage narrative is `docs/ai4se-evidence/stage-exchanges.md`; and every cited commit has a saved `git show` output. The record also includes what we rejected, not just what we accepted.
 
@@ -99,7 +99,7 @@ Every stage has an artifact, a human decision and a commit. The chronological re
 
 Three examples show that we did not treat AI output as final.
 
-First, a deployment bug was caught by actually running the script. The containerization PR used an operation that does not exist on WildFly 31: `test-connection-in-datasource`. The CLI returned “No operation named…”, which would have stopped the entrypoint before the WAR was copied. We changed it to `test-connection-in-pool`, re-ran the script on WildFly, and later verified the full Compose stack.
+First, a deployment bug was caught by actually running the script. Pang's Trae-assisted containerization PR used an operation that does not exist on WildFly 31: `test-connection-in-datasource`. The CLI returned “No operation named…”, which would have stopped the entrypoint before the WAR was copied. We changed it to `test-connection-in-pool`, re-ran the script on WildFly, and later verified the full Compose stack.
 
 Second, a review rejected a frontend fallback that filled failed audit/notification requests with mock data. Errors now remain visible and retryable. The backend AI mock mode is explicit and labelled.
 

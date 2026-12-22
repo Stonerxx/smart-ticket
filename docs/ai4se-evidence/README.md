@@ -19,6 +19,7 @@ This folder contains the machine-readable raw evidence referenced by Section 6 o
   - `93717fd` — REST Assured API tests and Maven `api-it` profile (PR #15)
   - `954fff8` — Docker Compose/PostgreSQL containerization (PR #16)
   - `0c65b0d` — first delivery-stage draft of this report after rebasing onto `954fff8` (figures, stage log and build output)
+  - `efb8ab4` — Pang Leming's Trae AI-usage records for the SPA and containerization work
 
 The `git show` outputs were generated with an explicit format that prints the commit hash, author name, date and subject, omitting author e-mail addresses. They include full diffs for the cited non-merge commits. The OpenAPI commits include the bundled Swagger UI assets, so those two evidence files are comparatively large. The merge commit `919d00a` is shown against its first parent.
 
@@ -33,7 +34,7 @@ Related evidence outside this folder:
 
 - **Final report:** `docs/report/SmartTicket_Final_Report.pdf` (with the Markdown source and figures in the same directory) and the English presentation `docs/report/SmartTicket_Final_Presentation.pdf` / `.pptx`. Release tag: `v1.0.0`.
 - **Delivery-stage commits:** `0c65b0d` is the first rebased report/evidence draft; later documentation commits record the reconciled test counts, container verification and final report. The report's evidence index cites the commits behind every stage.
-- **Frontend/deployment AI usage:** `docs/ai-usage-log.md` records AI use by Sun Mingkun and Lei Kai. No AI-usage entry for the frontend/deployment owner's SPA or Docker work was recorded; the report does not attribute any AI-generated output in that work to a tool.
+- **Frontend/deployment AI usage:** `docs/ai-usage-log.md` includes Pang Leming's Trae entries for the SPA (`2026-12-21`) and Docker/Compose work (`2026-12-22`), with the adoption, verification and review-revision notes. They were committed in `efb8ab4` and merged into the reconciled report branch.
 
 ## Generation
 
