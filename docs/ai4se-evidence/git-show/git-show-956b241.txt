@@ -1,0 +1,3026 @@
+commit 956b241c04288d2e6cd5f30a04cec735b956bf42
+Author: Stonerxx
+Date: 2026-12-19T17:06:48+08:00
+Subject: feat(backend): implement session auth and ticket approval workflow (#9)
+
+
+
+diff --git a/README.md b/README.md
+index 5e3ecee..e8a32af 100644
+--- a/README.md
++++ b/README.md
+@@ -99,15 +99,24 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预
+ │   └── team.md
+ ├── src/main/java/com/cst3492/ticket/
+ │   ├── ApiApplication.java
+-│   └── health/HealthResource.java
++│   ├── ai/
++│   ├── auth/
++│   ├── common/
++│   ├── health/
++│   └── ticket/
++├── src/main/resources/META-INF/persistence.xml
+ ├── src/main/webapp/
+ │   ├── openapi.yaml
+ │   ├── swagger-ui/
+ │   ├── WEB-INF/
+ │   │   ├── beans.xml
+-│   │   └── jboss-web.xml
++│   │   ├── jboss-web.xml
++│   │   └── web.xml
+ │   └── index.html
+-├── src/test/java/com/cst3492/ticket/HealthResourceTest.java
++├── src/test/java/com/cst3492/ticket/
++│   ├── auth/
++│   ├── ticket/
++│   └── HealthResourceTest.java
+ ├── .editorconfig
+ ├── .env.example
+ ├── .gitattributes
+@@ -116,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预
+ └── README.md
+ ```
+ 
+-当前包含可构建的 Maven 骨架、健康检查占位端点、v1 API 契约（[openapi.yaml](src/main/webapp/openapi.yaml)）、Swagger UI 静态入口和初始化文档；业务模块、AI、前端和容器配置按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
++当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路，以及对应的单元测试。AI 适配实现、异步审计/通知、SPA、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
+ 
+ ## 快速开始
+ 
+@@ -130,7 +139,19 @@ mvn clean test
+ mvn clean package
+ ```
+ 
+-应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `GET /openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。Day 1 已验证 WildFly 31.0.1.Final 手动部署、健康检查和文档入口；本地启动脚本与 Compose 一键启动命令仍待部署负责人补充。
++### 本地运行（后端）
++
++应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。后端已在 WildFly 31.0.1.Final + Java 17 + 本地 H2 数据源下验证；运行前需要在 WildFly 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地 H2 / 最终 PostgreSQL），然后部署 `target/smart-ticket.war`。数据源脚本、Compose 和完整启动说明由部署负责人补充。
++
++当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；审计/通知查询、AI 实现、SPA 和容器化仍待其他工作包完成。AI 实现未安装时，工单仍可提交并标记 `FALLBACK`。
++
++演示账号（仅用于课程演示，不得用于生产）：
++
++| 角色 | 用户名 | 密码 |
++| --- | --- | --- |
++| 员工 | `employee` | `employee123` |
++| 员工 | `employee2` | `employee123` |
++| 管理员 | `admin` | `admin123` |
+ 
+ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约定。复制为 `.env` 后本地使用；`.env` 已被忽略，禁止提交真实密钥。
+ 
+diff --git a/docs/ai-usage-log.md b/docs/ai-usage-log.md
+index d769adf..2a4d84a 100644
+--- a/docs/ai-usage-log.md
++++ b/docs/ai-usage-log.md
+@@ -18,6 +18,8 @@
+ | 2026-12-16 | 需求与设计 | DeepSeek Harness（deepseek-flash） | 对照课程作业截图与选题截图，整理精简版 MVP、用户角色、状态流转、非目标、三个成员的分工建议和技术基线。 | 采用为初始草案：符合“一周精简版、实体少、前端简单、四个亮点”的选题方向；不把任何未评审建议标成已定方案。 | 逐条对照两张截图与课程要求；草案写入 `README.md`、`docs/architecture.md`、`docs/team.md`，待三人评审确认。 | 评审通过后由孙铭坤更新为 v1；不同意的条目要在此写明原因和替代决定。 | 孙铭坤 |
+ | 2026-12-16 | 工程初始化 | DeepSeek Harness（deepseek-flash） | 生成 Maven WAR 项目骨架、健康检查占位端点及单元测试、仓库规范文件与初始化文档草稿。 | 采用为初始骨架：Java 17 + Jakarta EE 10 + WildFly 31/Maven 结构与课程技术栈一致；健康检查仅用于验证构建，不代表业务功能完成。 | 本地运行 `mvn clean package`（包含测试）成功，生成 `target/smart-ticket.war`；检查工作树只包含预期文件；待全员评审。 | 各模块主责人按分工实现并替换/扩展占位内容；在本文件追加自己的 AI 使用记录。 | 孙铭坤 |
+ | 2026-12-18 | API 契约与文档 | DeepSeek Harness（deepseek-flash） | 根据三人确认的分工和架构基线，生成 OpenAPI 3.0.3 v1 契约（10 个路径）、Swagger UI 静态入口、根上下文部署描述符，并补充架构中的 `approval` 字段、通知已读字段和当前状态。 | 采用为 v1 API 契约草案，待 PR 评审；Swagger UI 使用固定版本 5.36.0，并保留 LICENSE/NOTICE 文件。 | `@apidevtools/swagger-parser` 校验通过；WildFly 31.0.1.Final 部署后 `/api/health`、`/openapi.yaml`、`/swagger-ui/` 均返回 200，无头 Chrome 成功渲染 Swagger UI；`mvn clean package` 通过。 | 合并后作为前后端接口依据；业务接口、真实 LLM 和 Docker/PostgreSQL 仍按分工继续实现与验证。 | 孙铭坤 |
++| 2026-12-18 | 后端实现 | DeepSeek Harness（deepseek-flash） | 实现 Session 认证、工单/审批主链路、JPA 实体与持久化配置、AI SPI 契约和事件快照；补充会话 Cookie 安全配置、单元测试与本地 API 冒烟验证。 | 采用为后端第一版：认证和工单主链路可运行；AI Bean 未安装时使用最小 FALLBACK（AI 字段为空），真实 LLM、mock 与完整规则降级留给 AI 工作包。 | `mvn clean test`：14 个测试通过；WildFly 31.0.1.Final + H2 `SmartTicketDS` 部署验证；本地 API 冒烟覆盖登录/登出、角色校验、提交、审批、越权、重复审批、字段校验和非法 JSON；真实 LLM 与 PostgreSQL 仍待验证。 | AI 接口和事件快照已记录到架构文档；后续由 AI、异步、测试、前端和部署工作包继续。 | 孙铭坤 |
++| 2026-12-19 | 代码评审修订 | DeepSeek Harness（deepseek-flash） | 根据 PR #9 的 CHANGES_REQUESTED 评审，在 AI 调用前增加角色校验，校验 LLM/MOCK 评估字段完整性，AI 异常日志不再记录原始消息/堆栈，并让审批事件使用已持久化的 approval comment 与 createdAt。 | 采用全部阻塞修复和两项非阻塞建议；审批事件字段 `occurredAt` 调整为 `decidedAt`，并读取 `ApprovalRecord` 的规范化结果。 | 新增回归测试覆盖 403 前不调用 AI、缺失字段在 LLM/MOCK 下回退、日志脱敏、审批事件使用持久化意见/时间；`mvn clean test` 通过。 | 推送同一分支并请求重新评审；真实 LLM 与 PostgreSQL 验证仍由对应工作包继续。 | 孙铭坤 |
+ 
+ ## 后续必须补齐的记录
+ 
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 2ded37d..f398938 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -1,6 +1,6 @@
+ # 架构基线（v1.0）
+ 
+-> 状态：Day 1 开发基线（三人已确认分工，2026-12-18 起按本基线实施）
++> 状态：v1.0 开发基线；认证与工单主链路已实现（2026-12-18）
+ > 更新日期：2026-12-18
+ > 主责：孙铭坤
+ 
+@@ -47,22 +47,25 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
+ | 路径 | 内容 | 主责 | 当前状态 |
+ | --- | --- | --- | --- |
+ | `com.cst3492.ticket.ApiApplication` | JAX-RS 入口，统一前缀 `/api` | 孙铭坤 | 已创建 |
+-| `com.cst3492.ticket.health` | `GET /api/health` 健康检查 | 孙铭坤 | 已创建占位端点 |
+-| `com.cst3492.ticket.common` | 统一错误响应、异常映射、通用配置/工具 | 孙铭坤 | 待实现 |
+-| `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 待实现 |
+-| `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 待实现 |
+-| `com.cst3492.ticket.ai` | AiProvider 接口、OpenAI 兼容 Provider、mock、解析校验、降级 | 雷凯 | 待实现 |
++| `com.cst3492.ticket.health` | `GET /api/health` 健康检查 | 孙铭坤 | 已实现 |
++| `com.cst3492.ticket.common` | 统一错误响应、异常映射、通用配置/工具 | 孙铭坤 | 已实现 |
++| `com.cst3492.ticket.auth` | User、登录/登出、会话过滤器、种子账号 | 孙铭坤 | 已实现 |
++| `com.cst3492.ticket.ticket` | Ticket、ApprovalRecord、服务、状态流转、REST 资源、DTO | 孙铭坤 | 已实现（审计/通知查询不在本包） |
++| `com.cst3492.ticket.ai` | `AiAssessmentService` 契约；Provider/mock/真实调用/解析/降级实现 | 雷凯 | 契约已创建，实现待完成 |
+ | `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 待实现 |
+ | `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 待实现 |
+ | `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 占位页已创建 |
+ | `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
+ | `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
+-| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 健康检查单测已创建 |
++| `src/main/webapp/WEB-INF/web.xml` | Session Cookie、超时和跟踪模式配置 | 孙铭坤 | 已创建 |
++| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 认证/工单单测已扩充，API 集成测试待补充 |
+ | `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 待实现 |
+-| `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 待实现 |
++| `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 已创建 |
+ 
+ 不新增独立 Maven 子模块；通过包边界和小范围评审控制耦合。HTTP 资源只做参数绑定、权限入口和响应映射，业务规则放在 CDI 服务中，JPA 查询放在 Repository 中。
+ 
++AI 集成契约与最小降级：`com.cst3492.ticket.ai.AiAssessmentService#assess(title, description)` 返回 `AiAssessment`，AI 工作包提供实现 Bean。当前 `TicketService` 在实现未安装、抛异常或返回空结果时使用最小 `FALLBACK` 继续流转；调用 AI 前会先校验 EMPLOYEE 角色，LLM/MOCK 结果缺少分类、优先级、风险等级或摘要/建议为空时也按失败处理。最小降级的 AI 字段可为空，完整的真实 LLM、mock 和规则降级由 AI 工作包补充。
++
+ ## 4. 领域模型
+ 
+ | 实体 | 关键字段 | 说明 |
+@@ -128,6 +131,7 @@ PENDING_APPROVAL ──APPROVE──▶ APPROVED
+ - 提交成功后发布事件，生成 `TICKET_SUBMITTED` 和 `AI_ASSESSED`/`AI_FALLBACK` 审计记录；异步通知所有管理员有新工单待审批。
+ - 审批成功后发布事件，生成 `APPROVED` 或 `REJECTED` 审计记录；异步通知工单提交者审批结果。
+ - 事件只携带标量快照：ticketId、actorId、action、title、decision 等，不传递懒加载 JPA 实体。
++- 已定义的事件类型：`TicketSubmittedEvent(ticketId, actorId, title, aiMode, aiModel, occurredAt)` 和 `TicketDecidedEvent(ticketId, actorId, submitterId, title, decision, comment, decidedAt)`，位于 `ticket.event`。`TicketService` 在事务提交后通过 CDI `fireAsync` 发布；审批事件的 `comment` 和 `decidedAt` 取自持久化的 `ApprovalRecord`（空白意见统一为 `null`）。
+ - 监听器使用 CDI `@ObservesAsync` 独立处理审计和通知；监听器异常写入服务端日志，不回滚已经完成的工单/审批主流程。MVP 不做失败重试队列。
+ 
+ ## 6. REST API 契约（v1）
+@@ -181,6 +185,8 @@ TicketDetail {
+ 5. Provider 调用失败、超时、配置缺失或输出非法时，使用确定性规则降级，返回 `aiMode = FALLBACK`；`mock` 模式返回 `aiMode = MOCK`；真实成功返回 `LLM`。
+ 6. 工单服务保存结果并进入 `PENDING_APPROVAL`。AI 结果只是建议，管理员界面必须同时显示“AI 辅助，需人工复核”的提示和 `aiMode`。
+ 
++当前后端通过 CDI `Instance<AiAssessmentService>` 查找实现：未安装、调用异常或返回空结果时使用最小 `FALLBACK`，因此工单流程不会被 AI 模块阻塞。真实 LLM 调用和完整规则降级由 AI 工作包实现。
++
+ ### 7.2 输出结构
+ 
+ ```json
+@@ -248,6 +254,8 @@ SMARTTICKET_AI_TIMEOUT_SECONDS
+ 
+ 测试归属：每个模块主责人补本模块测试；雷凯搭建测试基础设施、定义 API 测试用例并评审质量。测试不能只覆盖正常路径，至少覆盖：未登录、员工访问他人资源、重复审批、驳回/通过后的状态、AI 超时/非法 JSON/缺字段、空标题/超长输入。`mvn test` 应可运行单元测试；集成测试的运行方式在 D1 确定并写入 README，不能依赖未提交的本地配置。
+ 
++当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试由测试工作包继续补充。
++
+ ## 11. 风险与待验证事项
+ 
+ | 风险/待验证项 | 影响 | 应对 | 负责人与时间 |
+diff --git a/pom.xml b/pom.xml
+index ba86d4a..b7cf783 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -18,6 +18,7 @@
+         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+         <jakartaee.version>10.0.0</jakartaee.version>
+         <junit.version>5.11.4</junit.version>
++        <mockito.version>5.11.0</mockito.version>
+     </properties>
+ 
+     <dependencies>
+@@ -34,6 +35,13 @@
+             <version>${junit.version}</version>
+             <scope>test</scope>
+         </dependency>
++
++        <dependency>
++            <groupId>org.mockito</groupId>
++            <artifactId>mockito-junit-jupiter</artifactId>
++            <version>${mockito.version}</version>
++            <scope>test</scope>
++        </dependency>
+     </dependencies>
+ 
+     <build>
+diff --git a/src/main/java/com/cst3492/ticket/ai/AiAssessment.java b/src/main/java/com/cst3492/ticket/ai/AiAssessment.java
+new file mode 100644
+index 0000000..b1bd2cf
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ai/AiAssessment.java
+@@ -0,0 +1,21 @@
++package com.cst3492.ticket.ai;
++
++import com.cst3492.ticket.ticket.AiMode;
++import com.cst3492.ticket.ticket.Category;
++import com.cst3492.ticket.ticket.Priority;
++import com.cst3492.ticket.ticket.RiskLevel;
++
++/**
++ * Result of the AI assessment step. Fields may be null when no assessment is
++ * available; the ticket still proceeds to human review.
++ */
++public record AiAssessment(
++        Category category,
++        Priority priority,
++        RiskLevel riskLevel,
++        String summary,
++        String suggestion,
++        AiMode aiMode,
++        String aiModel
++) {
++}
+diff --git a/src/main/java/com/cst3492/ticket/ai/AiAssessmentService.java b/src/main/java/com/cst3492/ticket/ai/AiAssessmentService.java
+new file mode 100644
+index 0000000..9ee81ab
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ai/AiAssessmentService.java
+@@ -0,0 +1,14 @@
++package com.cst3492.ticket.ai;
++
++/**
++ * Contract between the ticket module and the AI module.
++ *
++ * The implementation belongs to the AI work package and should provide the
++ * real LLM path, mock mode, and deterministic fallback. The ticket service
++ * also treats a missing bean or a runtime failure as a fallback so that ticket
++ * submission remains usable while the AI module is being integrated.
++ */
++public interface AiAssessmentService {
++
++    AiAssessment assess(String title, String description);
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/AuthResource.java b/src/main/java/com/cst3492/ticket/auth/AuthResource.java
+new file mode 100644
+index 0000000..78d5e02
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/AuthResource.java
+@@ -0,0 +1,65 @@
++package com.cst3492.ticket.auth;
++
++import com.cst3492.ticket.common.ApiException;
++import com.cst3492.ticket.common.ValidationService;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpSession;
++import jakarta.ws.rs.Consumes;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++
++@Path("/auth")
++@RequestScoped
++@Produces(MediaType.APPLICATION_JSON)
++public class AuthResource {
++
++    @Inject
++    private AuthService authService;
++
++    @Inject
++    private ValidationService validationService;
++
++    @POST
++    @Path("/login")
++    @PublicEndpoint
++    @Consumes(MediaType.APPLICATION_JSON)
++    public UserView login(LoginRequest loginRequest, @Context HttpServletRequest request) {
++        validationService.validate(loginRequest);
++
++        SessionUser user = authService.authenticate(loginRequest.getUsername(), loginRequest.getPassword())
++                .orElseThrow(() -> new ApiException(Response.Status.UNAUTHORIZED,
++                        "INVALID_CREDENTIALS", "Invalid username or password."));
++
++        HttpSession session = request.getSession(false);
++        if (session == null) {
++            session = request.getSession(true);
++        } else {
++            request.changeSessionId();
++        }
++        session.setAttribute(AuthenticationSupport.SESSION_USER_ATTRIBUTE, user);
++        return UserView.from(user);
++    }
++
++    @GET
++    @Path("/me")
++    public UserView me(@Context HttpServletRequest request) {
++        return UserView.from(AuthenticationSupport.requireUser(request));
++    }
++
++    @POST
++    @Path("/logout")
++    public Response logout(@Context HttpServletRequest request) {
++        HttpSession session = request.getSession(false);
++        if (session != null) {
++            session.invalidate();
++        }
++        return Response.noContent().build();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/AuthService.java b/src/main/java/com/cst3492/ticket/auth/AuthService.java
+new file mode 100644
+index 0000000..8df1d9d
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/AuthService.java
+@@ -0,0 +1,33 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.inject.Inject;
++import jakarta.transaction.Transactional;
++
++import java.util.Optional;
++
++@ApplicationScoped
++public class AuthService {
++
++    @Inject
++    private UserRepository users;
++
++    @Inject
++    private PasswordHasher passwordHasher;
++
++    @Transactional
++    public Optional<SessionUser> authenticate(String username, String password) {
++        if (username == null || password == null) {
++            return Optional.empty();
++        }
++
++        String normalizedUsername = username.trim();
++        if (normalizedUsername.isEmpty()) {
++            return Optional.empty();
++        }
++
++        return users.findByUsername(normalizedUsername)
++                .filter(user -> passwordHasher.verify(password, user.getPasswordHash()))
++                .map(SessionUser::from);
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/AuthenticationFilter.java b/src/main/java/com/cst3492/ticket/auth/AuthenticationFilter.java
+new file mode 100644
+index 0000000..a547d4a
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/AuthenticationFilter.java
+@@ -0,0 +1,61 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.annotation.Priority;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpSession;
++import jakarta.ws.rs.Priorities;
++import jakarta.ws.rs.container.ContainerRequestContext;
++import jakarta.ws.rs.container.ContainerRequestFilter;
++import jakarta.ws.rs.container.ResourceInfo;
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.Provider;
++
++import java.lang.reflect.Method;
++
++/**
++ * Requires a session for every REST endpoint except explicitly public ones.
++ */
++@Provider
++@Priority(Priorities.AUTHENTICATION)
++public class AuthenticationFilter implements ContainerRequestFilter {
++
++    private static final String UNAUTHENTICATED_BODY =
++            "{\"code\":\"UNAUTHENTICATED\",\"message\":\"Authentication is required.\",\"fieldErrors\":{}}";
++
++    @Context
++    private ResourceInfo resourceInfo;
++
++    @Context
++    private HttpServletRequest request;
++
++    @Override
++    public void filter(ContainerRequestContext requestContext) {
++        if (isPublicEndpoint()) {
++            return;
++        }
++
++        HttpSession session = request.getSession(false);
++        Object attribute = session == null
++                ? null
++                : session.getAttribute(AuthenticationSupport.SESSION_USER_ATTRIBUTE);
++        if (attribute instanceof SessionUser) {
++            return;
++        }
++
++        requestContext.abortWith(Response.status(Response.Status.UNAUTHORIZED)
++                .type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(UNAUTHENTICATED_BODY)
++                .build());
++    }
++
++    private boolean isPublicEndpoint() {
++        Method method = resourceInfo.getResourceMethod();
++        if (method != null && method.isAnnotationPresent(PublicEndpoint.class)) {
++            return true;
++        }
++        Class<?> resourceClass = resourceInfo.getResourceClass();
++        return resourceClass != null && resourceClass.isAnnotationPresent(PublicEndpoint.class);
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/AuthenticationSupport.java b/src/main/java/com/cst3492/ticket/auth/AuthenticationSupport.java
+new file mode 100644
+index 0000000..508cd6b
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/AuthenticationSupport.java
+@@ -0,0 +1,28 @@
++package com.cst3492.ticket.auth;
++
++import com.cst3492.ticket.common.ApiException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpSession;
++import jakarta.ws.rs.core.Response;
++
++/**
++ * Shared helpers for reading the authenticated user from the HTTP session.
++ * Other feature modules can use this to avoid trusting client-supplied user ids.
++ */
++public final class AuthenticationSupport {
++
++    public static final String SESSION_USER_ATTRIBUTE = "com.cst3492.ticket.auth.sessionUser";
++
++    private AuthenticationSupport() {
++    }
++
++    public static SessionUser requireUser(HttpServletRequest request) {
++        HttpSession session = request.getSession(false);
++        Object attribute = session == null ? null : session.getAttribute(SESSION_USER_ATTRIBUTE);
++        if (attribute instanceof SessionUser sessionUser) {
++            return sessionUser;
++        }
++        throw new ApiException(Response.Status.UNAUTHORIZED,
++                "UNAUTHENTICATED", "Authentication is required.");
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/LoginRequest.java b/src/main/java/com/cst3492/ticket/auth/LoginRequest.java
+new file mode 100644
+index 0000000..0899094
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/LoginRequest.java
+@@ -0,0 +1,39 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.validation.constraints.NotBlank;
++import jakarta.validation.constraints.Size;
++
++public class LoginRequest {
++
++    @NotBlank
++    @Size(max = 64)
++    private String username;
++
++    @NotBlank
++    @Size(max = 200)
++    private String password;
++
++    public LoginRequest() {
++    }
++
++    public LoginRequest(String username, String password) {
++        this.username = username;
++        this.password = password;
++    }
++
++    public String getUsername() {
++        return username;
++    }
++
++    public void setUsername(String username) {
++        this.username = username;
++    }
++
++    public String getPassword() {
++        return password;
++    }
++
++    public void setPassword(String password) {
++        this.password = password;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/PasswordHasher.java b/src/main/java/com/cst3492/ticket/auth/PasswordHasher.java
+new file mode 100644
+index 0000000..880d652
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/PasswordHasher.java
+@@ -0,0 +1,76 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.enterprise.context.ApplicationScoped;
++
++import javax.crypto.SecretKeyFactory;
++import javax.crypto.spec.PBEKeySpec;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.security.SecureRandom;
++import java.security.spec.InvalidKeySpecException;
++import java.util.Base64;
++import java.util.Objects;
++
++/**
++ * PBKDF2 password hashing used for the seeded demo accounts.
++ */
++@ApplicationScoped
++public class PasswordHasher {
++
++    private static final String ALGORITHM = "PBKDF2WithHmacSHA256";
++    private static final String FORMAT_PREFIX = "pbkdf2_sha256";
++    private static final int ITERATIONS = 120_000;
++    private static final int SALT_BYTES = 16;
++    private static final int HASH_BITS = 256;
++    private static final int MAX_ITERATIONS = 1_000_000;
++
++    private final SecureRandom random = new SecureRandom();
++
++    public String hash(String password) {
++        Objects.requireNonNull(password, "password");
++        byte[] salt = new byte[SALT_BYTES];
++        random.nextBytes(salt);
++        byte[] derived = derive(password.toCharArray(), salt, ITERATIONS, HASH_BITS);
++        return FORMAT_PREFIX + "$" + ITERATIONS + "$"
++                + Base64.getEncoder().encodeToString(salt) + "$"
++                + Base64.getEncoder().encodeToString(derived);
++    }
++
++    public boolean verify(String password, String storedHash) {
++        if (password == null || storedHash == null) {
++            return false;
++        }
++
++        String[] parts = storedHash.split("\\$");
++        if (parts.length != 4 || !FORMAT_PREFIX.equals(parts[0])) {
++            return false;
++        }
++
++        try {
++            int iterations = Integer.parseInt(parts[1]);
++            if (iterations <= 0 || iterations > MAX_ITERATIONS) {
++                return false;
++            }
++            byte[] salt = Base64.getDecoder().decode(parts[2]);
++            byte[] expected = Base64.getDecoder().decode(parts[3]);
++            if (salt.length == 0 || expected.length == 0) {
++                return false;
++            }
++            byte[] actual = derive(password.toCharArray(), salt, iterations, expected.length * Byte.SIZE);
++            return MessageDigest.isEqual(expected, actual);
++        } catch (IllegalArgumentException exception) {
++            return false;
++        }
++    }
++
++    private byte[] derive(char[] password, byte[] salt, int iterations, int keyBits) {
++        PBEKeySpec keySpec = new PBEKeySpec(password, salt, iterations, keyBits);
++        try {
++            return SecretKeyFactory.getInstance(ALGORITHM).generateSecret(keySpec).getEncoded();
++        } catch (NoSuchAlgorithmException | InvalidKeySpecException exception) {
++            throw new IllegalStateException("PBKDF2 password hashing is unavailable", exception);
++        } finally {
++            keySpec.clearPassword();
++        }
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/PublicEndpoint.java b/src/main/java/com/cst3492/ticket/auth/PublicEndpoint.java
+new file mode 100644
+index 0000000..6aae99d
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/PublicEndpoint.java
+@@ -0,0 +1,14 @@
++package com.cst3492.ticket.auth;
++
++import java.lang.annotation.ElementType;
++import java.lang.annotation.Retention;
++import java.lang.annotation.RetentionPolicy;
++import java.lang.annotation.Target;
++
++/**
++ * Marks a JAX-RS resource method or class that does not require a session.
++ */
++@Retention(RetentionPolicy.RUNTIME)
++@Target({ElementType.METHOD, ElementType.TYPE})
++public @interface PublicEndpoint {
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/Role.java b/src/main/java/com/cst3492/ticket/auth/Role.java
+new file mode 100644
+index 0000000..420b259
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/Role.java
+@@ -0,0 +1,6 @@
++package com.cst3492.ticket.auth;
++
++public enum Role {
++    EMPLOYEE,
++    ADMIN
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/SeedService.java b/src/main/java/com/cst3492/ticket/auth/SeedService.java
+new file mode 100644
+index 0000000..05da165
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/SeedService.java
+@@ -0,0 +1,33 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.inject.Inject;
++import jakarta.transaction.Transactional;
++
++/**
++ * Creates the small set of demo accounts used by the UI and API demonstrations.
++ * These credentials are for the course demo only and must not be reused.
++ */
++@ApplicationScoped
++public class SeedService {
++
++    @Inject
++    private UserRepository users;
++
++    @Inject
++    private PasswordHasher passwordHasher;
++
++    @Transactional
++    public void ensureDemoUsers() {
++        createIfMissing("employee", "Demo Employee", "employee123", Role.EMPLOYEE);
++        createIfMissing("employee2", "Demo Employee 2", "employee123", Role.EMPLOYEE);
++        createIfMissing("admin", "Demo Admin", "admin123", Role.ADMIN);
++    }
++
++    private void createIfMissing(String username, String displayName, String password, Role role) {
++        if (users.findByUsername(username).isPresent()) {
++            return;
++        }
++        users.persist(new User(username, displayName, passwordHasher.hash(password), role));
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/SessionUser.java b/src/main/java/com/cst3492/ticket/auth/SessionUser.java
+new file mode 100644
+index 0000000..a67c4b6
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/SessionUser.java
+@@ -0,0 +1,15 @@
++package com.cst3492.ticket.auth;
++
++import java.io.Serializable;
++
++/**
++ * Immutable user snapshot stored in the HTTP session.
++ */
++public record SessionUser(long id, String username, String displayName, Role role) implements Serializable {
++
++    private static final long serialVersionUID = 1L;
++
++    public static SessionUser from(User user) {
++        return new SessionUser(user.getId(), user.getUsername(), user.getDisplayName(), user.getRole());
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/StartupDataSeeder.java b/src/main/java/com/cst3492/ticket/auth/StartupDataSeeder.java
+new file mode 100644
+index 0000000..14b49ee
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/StartupDataSeeder.java
+@@ -0,0 +1,26 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.enterprise.context.Initialized;
++import jakarta.enterprise.event.Observes;
++import jakarta.inject.Inject;
++import jakarta.servlet.ServletContext;
++
++import java.util.logging.Logger;
++
++/**
++ * Runs the demo-data seed after the application scope is initialized.
++ */
++@ApplicationScoped
++public class StartupDataSeeder {
++
++    private static final Logger LOGGER = Logger.getLogger(StartupDataSeeder.class.getName());
++
++    @Inject
++    private SeedService seedService;
++
++    void onStart(@Observes @Initialized(ApplicationScoped.class) ServletContext context) {
++        seedService.ensureDemoUsers();
++        LOGGER.info("SmartTicket demo users are ready.");
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/User.java b/src/main/java/com/cst3492/ticket/auth/User.java
+new file mode 100644
+index 0000000..5cfc061
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/User.java
+@@ -0,0 +1,91 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.EnumType;
++import jakarta.persistence.Enumerated;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.PrePersist;
++import jakarta.persistence.Table;
++import jakarta.persistence.UniqueConstraint;
++import jakarta.validation.constraints.NotBlank;
++import jakarta.validation.constraints.NotNull;
++import jakarta.validation.constraints.Size;
++
++import java.time.Instant;
++
++@Entity
++@Table(name = "app_users",
++        uniqueConstraints = @UniqueConstraint(name = "uk_app_users_username", columnNames = "username"))
++public class User {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @NotBlank
++    @Size(max = 64)
++    @Column(nullable = false, length = 64)
++    private String username;
++
++    @NotBlank
++    @Size(max = 255)
++    @Column(name = "password_hash", nullable = false, length = 255)
++    private String passwordHash;
++
++    @NotBlank
++    @Size(max = 100)
++    @Column(name = "display_name", nullable = false, length = 100)
++    private String displayName;
++
++    @NotNull
++    @Enumerated(EnumType.STRING)
++    @Column(nullable = false, length = 16)
++    private Role role;
++
++    @Column(name = "created_at", nullable = false, updatable = false)
++    private Instant createdAt;
++
++    protected User() {
++    }
++
++    public User(String username, String displayName, String passwordHash, Role role) {
++        this.username = username;
++        this.displayName = displayName;
++        this.passwordHash = passwordHash;
++        this.role = role;
++    }
++
++    @PrePersist
++    void onCreate() {
++        if (createdAt == null) {
++            createdAt = Instant.now();
++        }
++    }
++
++    public Long getId() {
++        return id;
++    }
++
++    public String getUsername() {
++        return username;
++    }
++
++    public String getPasswordHash() {
++        return passwordHash;
++    }
++
++    public String getDisplayName() {
++        return displayName;
++    }
++
++    public Role getRole() {
++        return role;
++    }
++
++    public Instant getCreatedAt() {
++        return createdAt;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/UserRepository.java b/src/main/java/com/cst3492/ticket/auth/UserRepository.java
+new file mode 100644
+index 0000000..be9d1fa
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/UserRepository.java
+@@ -0,0 +1,32 @@
++package com.cst3492.ticket.auth;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.PersistenceContext;
++
++import java.util.List;
++import java.util.Optional;
++
++@ApplicationScoped
++public class UserRepository {
++
++    @PersistenceContext(unitName = "smartticketPU")
++    private EntityManager entityManager;
++
++    public Optional<User> findByUsername(String username) {
++        List<User> matches = entityManager
++                .createQuery("SELECT u FROM User u WHERE u.username = :username", User.class)
++                .setParameter("username", username)
++                .setMaxResults(1)
++                .getResultList();
++        return matches.stream().findFirst();
++    }
++
++    public Optional<User> findById(long id) {
++        return Optional.ofNullable(entityManager.find(User.class, id));
++    }
++
++    public void persist(User user) {
++        entityManager.persist(user);
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/auth/UserView.java b/src/main/java/com/cst3492/ticket/auth/UserView.java
+new file mode 100644
+index 0000000..0c77a78
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/auth/UserView.java
+@@ -0,0 +1,62 @@
++package com.cst3492.ticket.auth;
++
++public class UserView {
++
++    private long id;
++    private String username;
++    private String displayName;
++    private Role role;
++
++    public UserView() {
++    }
++
++    public static UserView from(SessionUser user) {
++        UserView view = new UserView();
++        view.id = user.id();
++        view.username = user.username();
++        view.displayName = user.displayName();
++        view.role = user.role();
++        return view;
++    }
++
++    public static UserView from(User user) {
++        UserView view = new UserView();
++        view.id = user.getId();
++        view.username = user.getUsername();
++        view.displayName = user.getDisplayName();
++        view.role = user.getRole();
++        return view;
++    }
++
++    public long getId() {
++        return id;
++    }
++
++    public void setId(long id) {
++        this.id = id;
++    }
++
++    public String getUsername() {
++        return username;
++    }
++
++    public void setUsername(String username) {
++        this.username = username;
++    }
++
++    public String getDisplayName() {
++        return displayName;
++    }
++
++    public void setDisplayName(String displayName) {
++        this.displayName = displayName;
++    }
++
++    public Role getRole() {
++        return role;
++    }
++
++    public void setRole(Role role) {
++        this.role = role;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/ApiError.java b/src/main/java/com/cst3492/ticket/common/ApiError.java
+new file mode 100644
+index 0000000..2d1cc13
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/ApiError.java
+@@ -0,0 +1,55 @@
++package com.cst3492.ticket.common;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * Error body returned by the REST API.
++ */
++public class ApiError {
++
++    private String code;
++    private String message;
++    private Map<String, String> fieldErrors = new LinkedHashMap<>();
++
++    public ApiError() {
++    }
++
++    public ApiError(String code, String message) {
++        this(code, message, Map.of());
++    }
++
++    public ApiError(String code, String message, Map<String, String> fieldErrors) {
++        this.code = code;
++        this.message = message;
++        this.fieldErrors = fieldErrors == null
++                ? new LinkedHashMap<>()
++                : new LinkedHashMap<>(fieldErrors);
++    }
++
++    public String getCode() {
++        return code;
++    }
++
++    public void setCode(String code) {
++        this.code = code;
++    }
++
++    public String getMessage() {
++        return message;
++    }
++
++    public void setMessage(String message) {
++        this.message = message;
++    }
++
++    public Map<String, String> getFieldErrors() {
++        return fieldErrors;
++    }
++
++    public void setFieldErrors(Map<String, String> fieldErrors) {
++        this.fieldErrors = fieldErrors == null
++                ? new LinkedHashMap<>()
++                : new LinkedHashMap<>(fieldErrors);
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/ApiException.java b/src/main/java/com/cst3492/ticket/common/ApiException.java
+new file mode 100644
+index 0000000..ee73587
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/ApiException.java
+@@ -0,0 +1,41 @@
++package com.cst3492.ticket.common;
++
++import jakarta.ws.rs.core.Response;
++
++import java.util.Map;
++
++/**
++ * Application-level exception with an HTTP status and a stable API error code.
++ */
++public class ApiException extends RuntimeException {
++
++    private static final long serialVersionUID = 1L;
++
++    private final Response.Status status;
++    private final String code;
++    private final Map<String, String> fieldErrors;
++
++    public ApiException(Response.Status status, String code, String message) {
++        this(status, code, message, Map.of());
++    }
++
++    public ApiException(Response.Status status, String code, String message,
++                        Map<String, String> fieldErrors) {
++        super(message);
++        this.status = status;
++        this.code = code;
++        this.fieldErrors = fieldErrors == null ? Map.of() : Map.copyOf(fieldErrors);
++    }
++
++    public Response.Status getStatus() {
++        return status;
++    }
++
++    public String getCode() {
++        return code;
++    }
++
++    public Map<String, String> getFieldErrors() {
++        return fieldErrors;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/ApiExceptionMapper.java b/src/main/java/com/cst3492/ticket/common/ApiExceptionMapper.java
+new file mode 100644
+index 0000000..bc7977c
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/ApiExceptionMapper.java
+@@ -0,0 +1,19 @@
++package com.cst3492.ticket.common;
++
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++
++@Provider
++public class ApiExceptionMapper implements ExceptionMapper<ApiException> {
++
++    @Override
++    public Response toResponse(ApiException exception) {
++        ApiError error = new ApiError(exception.getCode(), exception.getMessage(), exception.getFieldErrors());
++        return Response.status(exception.getStatus())
++                .type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(error)
++                .build();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/BadRequestExceptionMapper.java b/src/main/java/com/cst3492/ticket/common/BadRequestExceptionMapper.java
+new file mode 100644
+index 0000000..b2b9696
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/BadRequestExceptionMapper.java
+@@ -0,0 +1,19 @@
++package com.cst3492.ticket.common;
++
++import jakarta.ws.rs.BadRequestException;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++
++@Provider
++public class BadRequestExceptionMapper implements ExceptionMapper<BadRequestException> {
++
++    @Override
++    public Response toResponse(BadRequestException exception) {
++        return Response.status(Response.Status.BAD_REQUEST)
++                .type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(new ApiError("BAD_REQUEST", "Malformed or invalid request."))
++                .build();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/GenericExceptionMapper.java b/src/main/java/com/cst3492/ticket/common/GenericExceptionMapper.java
+new file mode 100644
+index 0000000..efb4e60
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/GenericExceptionMapper.java
+@@ -0,0 +1,32 @@
++package com.cst3492.ticket.common;
++
++import jakarta.ws.rs.WebApplicationException;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++
++import java.util.logging.Level;
++import java.util.logging.Logger;
++
++/**
++ * Last-resort JSON error handling for unexpected server failures.
++ */
++@Provider
++public class GenericExceptionMapper implements ExceptionMapper<Exception> {
++
++    private static final Logger LOGGER = Logger.getLogger(GenericExceptionMapper.class.getName());
++
++    @Override
++    public Response toResponse(Exception exception) {
++        if (exception instanceof WebApplicationException webException) {
++            return webException.getResponse();
++        }
++
++        LOGGER.log(Level.SEVERE, "Unhandled server error", exception);
++        return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
++                .type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(new ApiError("INTERNAL_ERROR", "An unexpected error occurred."))
++                .build();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/JsonbExceptionMapper.java b/src/main/java/com/cst3492/ticket/common/JsonbExceptionMapper.java
+new file mode 100644
+index 0000000..fa0a37f
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/JsonbExceptionMapper.java
+@@ -0,0 +1,19 @@
++package com.cst3492.ticket.common;
++
++import jakarta.json.bind.JsonbException;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++
++@Provider
++public class JsonbExceptionMapper implements ExceptionMapper<JsonbException> {
++
++    @Override
++    public Response toResponse(JsonbException exception) {
++        return Response.status(Response.Status.BAD_REQUEST)
++                .type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(new ApiError("BAD_REQUEST", "Malformed JSON request body."))
++                .build();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/ProcessingExceptionMapper.java b/src/main/java/com/cst3492/ticket/common/ProcessingExceptionMapper.java
+new file mode 100644
+index 0000000..6777a56
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/ProcessingExceptionMapper.java
+@@ -0,0 +1,42 @@
++package com.cst3492.ticket.common;
++
++import jakarta.json.bind.JsonbException;
++import jakarta.ws.rs.ProcessingException;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++import jakarta.ws.rs.ext.ExceptionMapper;
++import jakarta.ws.rs.ext.Provider;
++
++import java.util.logging.Level;
++import java.util.logging.Logger;
++
++/**
++ * RESTEasy wraps JSON-B parser failures in a ProcessingException. Map that
++ * specific client-input case to 400 while keeping other processing failures
++ * as server errors.
++ */
++@Provider
++public class ProcessingExceptionMapper implements ExceptionMapper<ProcessingException> {
++
++    private static final Logger LOGGER = Logger.getLogger(ProcessingExceptionMapper.class.getName());
++
++    @Override
++    public Response toResponse(ProcessingException exception) {
++        Throwable cause = exception.getCause();
++        while (cause != null) {
++            if (cause instanceof JsonbException) {
++                return Response.status(Response.Status.BAD_REQUEST)
++                        .type(MediaType.APPLICATION_JSON_TYPE)
++                        .entity(new ApiError("BAD_REQUEST", "Malformed JSON request body."))
++                        .build();
++            }
++            cause = cause.getCause();
++        }
++
++        LOGGER.log(Level.SEVERE, "Unhandled request processing error", exception);
++        return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
++                .type(MediaType.APPLICATION_JSON_TYPE)
++                .entity(new ApiError("INTERNAL_ERROR", "An unexpected error occurred."))
++                .build();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/common/ValidationService.java b/src/main/java/com/cst3492/ticket/common/ValidationService.java
+new file mode 100644
+index 0000000..232c12c
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/common/ValidationService.java
+@@ -0,0 +1,60 @@
++package com.cst3492.ticket.common;
++
++import jakarta.annotation.PostConstruct;
++import jakarta.annotation.PreDestroy;
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.validation.ConstraintViolation;
++import jakarta.validation.Validation;
++import jakarta.validation.Validator;
++import jakarta.validation.ValidatorFactory;
++import jakarta.ws.rs.core.Response;
++
++import java.util.Map;
++import java.util.Set;
++import java.util.TreeMap;
++
++/**
++ * Runs Jakarta Bean Validation and translates the result into the API error
++ * format. Programmatic validation keeps the JSON response deterministic while
++ * still using the validation annotations on request DTOs.
++ */
++@ApplicationScoped
++public class ValidationService {
++
++    private ValidatorFactory factory;
++    private Validator validator;
++
++    @PostConstruct
++    void init() {
++        factory = Validation.buildDefaultValidatorFactory();
++        validator = factory.getValidator();
++    }
++
++    @PreDestroy
++    void close() {
++        if (factory != null) {
++            factory.close();
++        }
++    }
++
++    public <T> void validate(T target) {
++        if (target == null) {
++            throw new ApiException(Response.Status.BAD_REQUEST,
++                    "VALIDATION_FAILED", "Request body is required.");
++        }
++
++        Set<ConstraintViolation<T>> violations = validator.validate(target);
++        if (violations.isEmpty()) {
++            return;
++        }
++
++        Map<String, String> fieldErrors = new TreeMap<>();
++        for (ConstraintViolation<T> violation : violations) {
++            String field = violation.getPropertyPath().toString();
++            fieldErrors.merge(field, violation.getMessage(), (first, second) -> first + "; " + second);
++        }
++
++        throw new ApiException(Response.Status.BAD_REQUEST,
++                "VALIDATION_FAILED", "Request validation failed.", fieldErrors);
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/health/HealthResource.java b/src/main/java/com/cst3492/ticket/health/HealthResource.java
+index d307137..ada6eed 100644
+--- a/src/main/java/com/cst3492/ticket/health/HealthResource.java
++++ b/src/main/java/com/cst3492/ticket/health/HealthResource.java
+@@ -1,5 +1,6 @@
+ package com.cst3492.ticket.health;
+ 
++import com.cst3492.ticket.auth.PublicEndpoint;
+ import jakarta.enterprise.context.RequestScoped;
+ import jakarta.ws.rs.GET;
+ import jakarta.ws.rs.Path;
+@@ -17,6 +18,7 @@ public class HealthResource {
+ 
+     @GET
+     @Produces(MediaType.APPLICATION_JSON)
++    @PublicEndpoint
+     public Map<String, String> health() {
+         return Map.of(
+                 "status", "UP",
+diff --git a/src/main/java/com/cst3492/ticket/ticket/AiMode.java b/src/main/java/com/cst3492/ticket/ticket/AiMode.java
+new file mode 100644
+index 0000000..c08eab2
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/AiMode.java
+@@ -0,0 +1,7 @@
++package com.cst3492.ticket.ticket;
++
++public enum AiMode {
++    LLM,
++    MOCK,
++    FALLBACK
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/ApprovalRecord.java b/src/main/java/com/cst3492/ticket/ticket/ApprovalRecord.java
+new file mode 100644
+index 0000000..eaef146
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/ApprovalRecord.java
+@@ -0,0 +1,90 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.User;
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.EnumType;
++import jakarta.persistence.Enumerated;
++import jakarta.persistence.FetchType;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.JoinColumn;
++import jakarta.persistence.ManyToOne;
++import jakarta.persistence.OneToOne;
++import jakarta.persistence.PrePersist;
++import jakarta.persistence.Table;
++import jakarta.persistence.UniqueConstraint;
++import jakarta.validation.constraints.Size;
++
++import java.time.Instant;
++
++@Entity
++@Table(name = "approval_records",
++        uniqueConstraints = @UniqueConstraint(name = "uk_approval_records_ticket", columnNames = "ticket_id"))
++public class ApprovalRecord {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @OneToOne(fetch = FetchType.LAZY, optional = false)
++    @JoinColumn(name = "ticket_id", nullable = false)
++    private Ticket ticket;
++
++    @ManyToOne(fetch = FetchType.LAZY, optional = false)
++    @JoinColumn(name = "reviewer_id", nullable = false)
++    private User reviewer;
++
++    @Enumerated(EnumType.STRING)
++    @Column(nullable = false, length = 16)
++    private Decision decision;
++
++    @Size(max = 1000)
++    @Column(name = "review_comment", length = 1000)
++    private String comment;
++
++    @Column(name = "created_at", nullable = false, updatable = false)
++    private Instant createdAt;
++
++    protected ApprovalRecord() {
++    }
++
++    public ApprovalRecord(Ticket ticket, User reviewer, Decision decision, String comment) {
++        this.ticket = ticket;
++        this.reviewer = reviewer;
++        this.decision = decision;
++        this.comment = comment;
++    }
++
++    @PrePersist
++    void onCreate() {
++        if (createdAt == null) {
++            createdAt = Instant.now();
++        }
++    }
++
++    public Long getId() {
++        return id;
++    }
++
++    public Ticket getTicket() {
++        return ticket;
++    }
++
++    public User getReviewer() {
++        return reviewer;
++    }
++
++    public Decision getDecision() {
++        return decision;
++    }
++
++    public String getComment() {
++        return comment;
++    }
++
++    public Instant getCreatedAt() {
++        return createdAt;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/ApprovalView.java b/src/main/java/com/cst3492/ticket/ticket/ApprovalView.java
+new file mode 100644
+index 0000000..54bb24f
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/ApprovalView.java
+@@ -0,0 +1,43 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.UserView;
++
++public class ApprovalView {
++
++    private Decision decision;
++    private String comment;
++    private UserView reviewer;
++    private String createdAt;
++
++    public Decision getDecision() {
++        return decision;
++    }
++
++    public void setDecision(Decision decision) {
++        this.decision = decision;
++    }
++
++    public String getComment() {
++        return comment;
++    }
++
++    public void setComment(String comment) {
++        this.comment = comment;
++    }
++
++    public UserView getReviewer() {
++        return reviewer;
++    }
++
++    public void setReviewer(UserView reviewer) {
++        this.reviewer = reviewer;
++    }
++
++    public String getCreatedAt() {
++        return createdAt;
++    }
++
++    public void setCreatedAt(String createdAt) {
++        this.createdAt = createdAt;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/Category.java b/src/main/java/com/cst3492/ticket/ticket/Category.java
+new file mode 100644
+index 0000000..b6989f9
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/Category.java
+@@ -0,0 +1,9 @@
++package com.cst3492.ticket.ticket;
++
++public enum Category {
++    IT_SUPPORT,
++    HR,
++    FINANCE,
++    ADMINISTRATION,
++    OTHER
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/Decision.java b/src/main/java/com/cst3492/ticket/ticket/Decision.java
+new file mode 100644
+index 0000000..1197dea
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/Decision.java
+@@ -0,0 +1,6 @@
++package com.cst3492.ticket.ticket;
++
++public enum Decision {
++    APPROVE,
++    REJECT
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/Priority.java b/src/main/java/com/cst3492/ticket/ticket/Priority.java
+new file mode 100644
+index 0000000..7cd1573
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/Priority.java
+@@ -0,0 +1,7 @@
++package com.cst3492.ticket.ticket;
++
++public enum Priority {
++    LOW,
++    MEDIUM,
++    HIGH
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/RiskLevel.java b/src/main/java/com/cst3492/ticket/ticket/RiskLevel.java
+new file mode 100644
+index 0000000..96d489d
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/RiskLevel.java
+@@ -0,0 +1,7 @@
++package com.cst3492.ticket.ticket;
++
++public enum RiskLevel {
++    LOW,
++    MEDIUM,
++    HIGH
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/Ticket.java b/src/main/java/com/cst3492/ticket/ticket/Ticket.java
+new file mode 100644
+index 0000000..0fcc39c
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/Ticket.java
+@@ -0,0 +1,205 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.User;
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.EnumType;
++import jakarta.persistence.Enumerated;
++import jakarta.persistence.FetchType;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.JoinColumn;
++import jakarta.persistence.ManyToOne;
++import jakarta.persistence.PrePersist;
++import jakarta.persistence.PreUpdate;
++import jakarta.persistence.Table;
++import jakarta.persistence.Version;
++import jakarta.validation.constraints.NotBlank;
++import jakarta.validation.constraints.Size;
++
++import java.time.Instant;
++
++@Entity
++@Table(name = "tickets")
++public class Ticket {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @NotBlank
++    @Size(max = 120)
++    @Column(nullable = false, length = 120)
++    private String title;
++
++    @NotBlank
++    @Size(max = 4000)
++    @Column(nullable = false, length = 4000)
++    private String description;
++
++    @Enumerated(EnumType.STRING)
++    @Column(nullable = false, length = 32)
++    private TicketStatus status;
++
++    @Enumerated(EnumType.STRING)
++    @Column(length = 32)
++    private Category category;
++
++    @Enumerated(EnumType.STRING)
++    @Column(length = 16)
++    private Priority priority;
++
++    @Enumerated(EnumType.STRING)
++    @Column(name = "risk_level", length = 16)
++    private RiskLevel riskLevel;
++
++    @Size(max = 200)
++    @Column(length = 200)
++    private String summary;
++
++    @Size(max = 500)
++    @Column(length = 500)
++    private String suggestion;
++
++    @Enumerated(EnumType.STRING)
++    @Column(name = "ai_mode", nullable = false, length = 16)
++    private AiMode aiMode;
++
++    @Size(max = 128)
++    @Column(name = "ai_model", length = 128)
++    private String aiModel;
++
++    @ManyToOne(fetch = FetchType.LAZY, optional = false)
++    @JoinColumn(name = "submitted_by_id", nullable = false)
++    private User submittedBy;
++
++    @Column(name = "created_at", nullable = false, updatable = false)
++    private Instant createdAt;
++
++    @Column(name = "updated_at", nullable = false)
++    private Instant updatedAt;
++
++    @Version
++    @Column(nullable = false)
++    private long version;
++
++    protected Ticket() {
++    }
++
++    public Ticket(String title, String description, User submittedBy) {
++        this.title = title;
++        this.description = description;
++        this.submittedBy = submittedBy;
++        this.status = TicketStatus.SUBMITTED;
++        this.aiMode = AiMode.FALLBACK;
++    }
++
++    @PrePersist
++    void onCreate() {
++        Instant now = Instant.now();
++        if (createdAt == null) {
++            createdAt = now;
++        }
++        if (updatedAt == null) {
++            updatedAt = now;
++        }
++    }
++
++    @PreUpdate
++    void onUpdate() {
++        updatedAt = Instant.now();
++    }
++
++    public Long getId() {
++        return id;
++    }
++
++    public String getTitle() {
++        return title;
++    }
++
++    public String getDescription() {
++        return description;
++    }
++
++    public TicketStatus getStatus() {
++        return status;
++    }
++
++    public void setStatus(TicketStatus status) {
++        this.status = status;
++    }
++
++    public Category getCategory() {
++        return category;
++    }
++
++    public void setCategory(Category category) {
++        this.category = category;
++    }
++
++    public Priority getPriority() {
++        return priority;
++    }
++
++    public void setPriority(Priority priority) {
++        this.priority = priority;
++    }
++
++    public RiskLevel getRiskLevel() {
++        return riskLevel;
++    }
++
++    public void setRiskLevel(RiskLevel riskLevel) {
++        this.riskLevel = riskLevel;
++    }
++
++    public String getSummary() {
++        return summary;
++    }
++
++    public void setSummary(String summary) {
++        this.summary = summary;
++    }
++
++    public String getSuggestion() {
++        return suggestion;
++    }
++
++    public void setSuggestion(String suggestion) {
++        this.suggestion = suggestion;
++    }
++
++    public AiMode getAiMode() {
++        return aiMode;
++    }
++
++    public void setAiMode(AiMode aiMode) {
++        this.aiMode = aiMode;
++    }
++
++    public String getAiModel() {
++        return aiModel;
++    }
++
++    public void setAiModel(String aiModel) {
++        this.aiModel = aiModel;
++    }
++
++    public User getSubmittedBy() {
++        return submittedBy;
++    }
++
++    public Instant getCreatedAt() {
++        return createdAt;
++    }
++
++    public Instant getUpdatedAt() {
++        return updatedAt;
++    }
++
++    public long getVersion() {
++        return version;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketCreateRequest.java b/src/main/java/com/cst3492/ticket/ticket/TicketCreateRequest.java
+new file mode 100644
+index 0000000..3f987b7
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketCreateRequest.java
+@@ -0,0 +1,39 @@
++package com.cst3492.ticket.ticket;
++
++import jakarta.validation.constraints.NotBlank;
++import jakarta.validation.constraints.Size;
++
++public class TicketCreateRequest {
++
++    @NotBlank
++    @Size(max = 120)
++    private String title;
++
++    @NotBlank
++    @Size(max = 4000)
++    private String description;
++
++    public TicketCreateRequest() {
++    }
++
++    public TicketCreateRequest(String title, String description) {
++        this.title = title;
++        this.description = description;
++    }
++
++    public String getTitle() {
++        return title;
++    }
++
++    public void setTitle(String title) {
++        this.title = title;
++    }
++
++    public String getDescription() {
++        return description;
++    }
++
++    public void setDescription(String description) {
++        this.description = description;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketDecisionRequest.java b/src/main/java/com/cst3492/ticket/ticket/TicketDecisionRequest.java
+new file mode 100644
+index 0000000..e095f89
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketDecisionRequest.java
+@@ -0,0 +1,37 @@
++package com.cst3492.ticket.ticket;
++
++import jakarta.validation.constraints.NotNull;
++import jakarta.validation.constraints.Size;
++
++public class TicketDecisionRequest {
++
++    @NotNull
++    private Decision decision;
++
++    @Size(max = 1000)
++    private String comment;
++
++    public TicketDecisionRequest() {
++    }
++
++    public TicketDecisionRequest(Decision decision, String comment) {
++        this.decision = decision;
++        this.comment = comment;
++    }
++
++    public Decision getDecision() {
++        return decision;
++    }
++
++    public void setDecision(Decision decision) {
++        this.decision = decision;
++    }
++
++    public String getComment() {
++        return comment;
++    }
++
++    public void setComment(String comment) {
++        this.comment = comment;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketDetail.java b/src/main/java/com/cst3492/ticket/ticket/TicketDetail.java
+new file mode 100644
+index 0000000..c167526
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketDetail.java
+@@ -0,0 +1,41 @@
++package com.cst3492.ticket.ticket;
++
++public class TicketDetail extends TicketSummary {
++
++    private String description;
++    private String summary;
++    private String suggestion;
++    private ApprovalView approval;
++
++    public String getDescription() {
++        return description;
++    }
++
++    public void setDescription(String description) {
++        this.description = description;
++    }
++
++    public String getSummary() {
++        return summary;
++    }
++
++    public void setSummary(String summary) {
++        this.summary = summary;
++    }
++
++    public String getSuggestion() {
++        return suggestion;
++    }
++
++    public void setSuggestion(String suggestion) {
++        this.suggestion = suggestion;
++    }
++
++    public ApprovalView getApproval() {
++        return approval;
++    }
++
++    public void setApproval(ApprovalView approval) {
++        this.approval = approval;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketMapper.java b/src/main/java/com/cst3492/ticket/ticket/TicketMapper.java
+new file mode 100644
+index 0000000..d32dc92
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketMapper.java
+@@ -0,0 +1,56 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.UserView;
++
++import java.time.Instant;
++
++public final class TicketMapper {
++
++    private TicketMapper() {
++    }
++
++    public static TicketSummary toSummary(Ticket ticket) {
++        TicketSummary view = new TicketSummary();
++        fillSummary(view, ticket);
++        return view;
++    }
++
++    public static TicketDetail toDetail(Ticket ticket, ApprovalRecord approvalRecord) {
++        TicketDetail view = new TicketDetail();
++        fillSummary(view, ticket);
++        view.setDescription(ticket.getDescription());
++        view.setSummary(ticket.getSummary());
++        view.setSuggestion(ticket.getSuggestion());
++        if (approvalRecord != null) {
++            view.setApproval(toApprovalView(approvalRecord));
++        }
++        return view;
++    }
++
++    public static ApprovalView toApprovalView(ApprovalRecord approvalRecord) {
++        ApprovalView view = new ApprovalView();
++        view.setDecision(approvalRecord.getDecision());
++        view.setComment(approvalRecord.getComment());
++        view.setReviewer(UserView.from(approvalRecord.getReviewer()));
++        view.setCreatedAt(timestamp(approvalRecord.getCreatedAt()));
++        return view;
++    }
++
++    private static void fillSummary(TicketSummary view, Ticket ticket) {
++        view.setId(ticket.getId());
++        view.setTitle(ticket.getTitle());
++        view.setStatus(ticket.getStatus());
++        view.setCategory(ticket.getCategory());
++        view.setPriority(ticket.getPriority());
++        view.setRiskLevel(ticket.getRiskLevel());
++        view.setAiMode(ticket.getAiMode());
++        view.setAiModel(ticket.getAiModel());
++        view.setSubmittedBy(UserView.from(ticket.getSubmittedBy()));
++        view.setCreatedAt(timestamp(ticket.getCreatedAt()));
++        view.setUpdatedAt(timestamp(ticket.getUpdatedAt()));
++    }
++
++    private static String timestamp(Instant instant) {
++        return instant == null ? null : instant.toString();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketPolicy.java b/src/main/java/com/cst3492/ticket/ticket/TicketPolicy.java
+new file mode 100644
+index 0000000..9fd923c
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketPolicy.java
+@@ -0,0 +1,40 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.common.ApiException;
++import jakarta.ws.rs.core.Response;
++
++import java.util.Map;
++
++public final class TicketPolicy {
++
++    private TicketPolicy() {
++    }
++
++    public static void requireEmployee(Role role) {
++        if (role != Role.EMPLOYEE) {
++            throw new ApiException(Response.Status.FORBIDDEN,
++                    "FORBIDDEN", "Only EMPLOYEE accounts can submit tickets.");
++        }
++    }
++
++    public static void requireAdmin(Role role) {
++        if (role != Role.ADMIN) {
++            throw new ApiException(Response.Status.FORBIDDEN,
++                    "FORBIDDEN", "Only ADMIN accounts can decide tickets.");
++        }
++    }
++
++    public static TicketStatus nextStatus(TicketStatus current, Decision decision) {
++        if (decision == null) {
++            throw new ApiException(Response.Status.BAD_REQUEST,
++                    "VALIDATION_FAILED", "Request validation failed.",
++                    Map.of("decision", "must not be null"));
++        }
++        if (current != TicketStatus.PENDING_APPROVAL) {
++            throw new ApiException(Response.Status.CONFLICT,
++                    "INVALID_TICKET_STATE", "Only PENDING_APPROVAL tickets can be decided.");
++        }
++        return decision == Decision.APPROVE ? TicketStatus.APPROVED : TicketStatus.REJECTED;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketRepository.java b/src/main/java/com/cst3492/ticket/ticket/TicketRepository.java
+new file mode 100644
+index 0000000..c5707a7
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketRepository.java
+@@ -0,0 +1,71 @@
++package com.cst3492.ticket.ticket;
++
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.LockModeType;
++import jakarta.persistence.PersistenceContext;
++import jakarta.persistence.TypedQuery;
++
++import java.util.List;
++import java.util.Optional;
++
++@ApplicationScoped
++public class TicketRepository {
++
++    @PersistenceContext(unitName = "smartticketPU")
++    private EntityManager entityManager;
++
++    public void persist(Ticket ticket) {
++        entityManager.persist(ticket);
++    }
++
++    public void persist(ApprovalRecord approvalRecord) {
++        entityManager.persist(approvalRecord);
++    }
++
++    public Optional<Ticket> findById(long id) {
++        return Optional.ofNullable(entityManager.find(Ticket.class, id));
++    }
++
++    public Optional<Ticket> findByIdForUpdate(long id) {
++        return Optional.ofNullable(entityManager.find(Ticket.class, id, LockModeType.PESSIMISTIC_WRITE));
++    }
++
++    public List<Ticket> findAll(TicketStatus status) {
++        String jpql = "SELECT t FROM Ticket t JOIN FETCH t.submittedBy"
++                + (status == null ? "" : " WHERE t.status = :status")
++                + " ORDER BY t.createdAt DESC, t.id DESC";
++        TypedQuery<Ticket> query = entityManager.createQuery(jpql, Ticket.class);
++        if (status != null) {
++            query.setParameter("status", status);
++        }
++        return query.getResultList();
++    }
++
++    public List<Ticket> findBySubmitter(long submitterId, TicketStatus status) {
++        String jpql = "SELECT t FROM Ticket t JOIN FETCH t.submittedBy"
++                + " WHERE t.submittedBy.id = :submitterId"
++                + (status == null ? "" : " AND t.status = :status")
++                + " ORDER BY t.createdAt DESC, t.id DESC";
++        TypedQuery<Ticket> query = entityManager.createQuery(jpql, Ticket.class)
++                .setParameter("submitterId", submitterId);
++        if (status != null) {
++            query.setParameter("status", status);
++        }
++        return query.getResultList();
++    }
++
++    public Optional<ApprovalRecord> findApprovalByTicketId(long ticketId) {
++        List<ApprovalRecord> matches = entityManager
++                .createQuery("SELECT a FROM ApprovalRecord a JOIN FETCH a.reviewer"
++                        + " WHERE a.ticket.id = :ticketId", ApprovalRecord.class)
++                .setParameter("ticketId", ticketId)
++                .setMaxResults(1)
++                .getResultList();
++        return matches.stream().findFirst();
++    }
++
++    public void flush() {
++        entityManager.flush();
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketResource.java b/src/main/java/com/cst3492/ticket/ticket/TicketResource.java
+new file mode 100644
+index 0000000..cde299e
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketResource.java
+@@ -0,0 +1,85 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.AuthenticationSupport;
++import com.cst3492.ticket.auth.SessionUser;
++import com.cst3492.ticket.common.ApiException;
++import com.cst3492.ticket.common.ValidationService;
++import jakarta.enterprise.context.RequestScoped;
++import jakarta.inject.Inject;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.ws.rs.Consumes;
++import jakarta.ws.rs.GET;
++import jakarta.ws.rs.POST;
++import jakarta.ws.rs.Path;
++import jakarta.ws.rs.PathParam;
++import jakarta.ws.rs.Produces;
++import jakarta.ws.rs.QueryParam;
++import jakarta.ws.rs.core.Context;
++import jakarta.ws.rs.core.MediaType;
++import jakarta.ws.rs.core.Response;
++
++import java.net.URI;
++import java.util.List;
++import java.util.Map;
++
++@Path("/tickets")
++@RequestScoped
++@Produces(MediaType.APPLICATION_JSON)
++public class TicketResource {
++
++    @Inject
++    private TicketService ticketService;
++
++    @Inject
++    private ValidationService validationService;
++
++    @POST
++    @Consumes(MediaType.APPLICATION_JSON)
++    public Response create(TicketCreateRequest requestBody, @Context HttpServletRequest request) {
++        SessionUser actor = AuthenticationSupport.requireUser(request);
++        validationService.validate(requestBody);
++        TicketDetail detail = ticketService.create(actor, requestBody);
++        return Response.created(URI.create("/api/tickets/" + detail.getId()))
++                .entity(detail)
++                .build();
++    }
++
++    @GET
++    public List<TicketSummary> list(@QueryParam("status") String statusParameter,
++                                    @Context HttpServletRequest request) {
++        SessionUser actor = AuthenticationSupport.requireUser(request);
++        TicketStatus status = parseStatus(statusParameter);
++        return ticketService.list(actor, status);
++    }
++
++    @GET
++    @Path("/{id}")
++    public TicketDetail get(@PathParam("id") long ticketId, @Context HttpServletRequest request) {
++        SessionUser actor = AuthenticationSupport.requireUser(request);
++        return ticketService.get(actor, ticketId);
++    }
++
++    @POST
++    @Path("/{id}/decision")
++    @Consumes(MediaType.APPLICATION_JSON)
++    public TicketDetail decide(@PathParam("id") long ticketId,
++                               TicketDecisionRequest requestBody,
++                               @Context HttpServletRequest request) {
++        SessionUser actor = AuthenticationSupport.requireUser(request);
++        validationService.validate(requestBody);
++        return ticketService.decide(actor, ticketId, requestBody);
++    }
++
++    private TicketStatus parseStatus(String value) {
++        if (value == null || value.isBlank()) {
++            return null;
++        }
++        try {
++            return TicketStatus.valueOf(value);
++        } catch (IllegalArgumentException exception) {
++            throw new ApiException(Response.Status.BAD_REQUEST,
++                    "VALIDATION_FAILED", "Query parameter validation failed.",
++                    Map.of("status", "must be one of SUBMITTED, PENDING_APPROVAL, APPROVED, REJECTED"));
++        }
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketService.java b/src/main/java/com/cst3492/ticket/ticket/TicketService.java
+new file mode 100644
+index 0000000..6992f07
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketService.java
+@@ -0,0 +1,168 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.ai.AiAssessment;
++import com.cst3492.ticket.ai.AiAssessmentService;
++import com.cst3492.ticket.auth.SessionUser;
++import com.cst3492.ticket.ticket.event.TicketDecidedEvent;
++import com.cst3492.ticket.ticket.event.TicketSubmittedEvent;
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.enterprise.event.Event;
++import jakarta.enterprise.inject.Instance;
++import jakarta.inject.Inject;
++
++import java.time.Instant;
++import java.util.List;
++import java.util.logging.Level;
++import java.util.logging.Logger;
++
++/**
++ * Orchestrates the ticket use cases. AI assessment runs outside the database
++ * transaction, and async domain events are published only after the
++ * transactional method has committed successfully.
++ */
++@ApplicationScoped
++public class TicketService {
++
++    private static final Logger LOGGER = Logger.getLogger(TicketService.class.getName());
++    private static final int MAX_SUMMARY_LENGTH = 200;
++    private static final int MAX_SUGGESTION_LENGTH = 500;
++    private static final int MAX_AI_MODEL_LENGTH = 128;
++
++    @Inject
++    private TicketTransactionalService transactionalService;
++
++    @Inject
++    private Instance<AiAssessmentService> aiServices;
++
++    @Inject
++    private Event<TicketSubmittedEvent> submittedEvents;
++
++    @Inject
++    private Event<TicketDecidedEvent> decidedEvents;
++
++    public TicketDetail create(SessionUser actor, TicketCreateRequest request) {
++        TicketPolicy.requireEmployee(actor.role());
++        AiAssessment assessment = resolveAssessment(request);
++        TicketDetail detail = transactionalService.create(actor, request, assessment);
++        publishSubmitted(actor, detail);
++        return detail;
++    }
++
++    public List<TicketSummary> list(SessionUser actor, TicketStatus status) {
++        return transactionalService.list(actor, status);
++    }
++
++    public TicketDetail get(SessionUser actor, long ticketId) {
++        return transactionalService.get(actor, ticketId);
++    }
++
++    public TicketDetail decide(SessionUser actor, long ticketId, TicketDecisionRequest request) {
++        TicketDetail detail = transactionalService.decide(actor, ticketId, request);
++        publishDecided(actor, detail);
++        return detail;
++    }
++
++    private AiAssessment resolveAssessment(TicketCreateRequest request) {
++        if (aiServices.isUnsatisfied()) {
++            LOGGER.warning("AI assessment service is not installed; using fallback assessment.");
++            return fallbackAssessment();
++        }
++
++        try {
++            AiAssessment assessment = aiServices.get().assess(request.getTitle(), request.getDescription());
++            if (assessment == null || assessment.aiMode() == null) {
++                LOGGER.warning("AI assessment returned no usable result; using fallback assessment.");
++                return fallbackAssessment();
++            }
++            if (!isCompleteAssessment(assessment)) {
++                LOGGER.warning("AI assessment is incomplete; using fallback assessment.");
++                return fallbackAssessment();
++            }
++            if (tooLong(assessment.summary(), MAX_SUMMARY_LENGTH)
++                    || tooLong(assessment.suggestion(), MAX_SUGGESTION_LENGTH)
++                    || tooLong(assessment.aiModel(), MAX_AI_MODEL_LENGTH)) {
++                LOGGER.warning("AI assessment exceeded field limits; using fallback assessment.");
++                return fallbackAssessment();
++            }
++            return assessment;
++        } catch (RuntimeException exception) {
++            // Do not log raw provider messages or stack traces: they may contain
++            // request content, URLs, or credentials from a remote provider.
++            LOGGER.warning("AI assessment failed; using fallback assessment.");
++            LOGGER.log(Level.FINE, "AI assessment failure type: {0}",
++                    exception.getClass().getSimpleName());
++            return fallbackAssessment();
++        }
++    }
++
++    private static boolean isCompleteAssessment(AiAssessment assessment) {
++        if (assessment.aiMode() != AiMode.LLM && assessment.aiMode() != AiMode.MOCK) {
++            return true;
++        }
++        return assessment.category() != null
++                && assessment.priority() != null
++                && assessment.riskLevel() != null
++                && assessment.summary() != null
++                && !assessment.summary().isBlank()
++                && assessment.suggestion() != null
++                && !assessment.suggestion().isBlank();
++    }
++
++    private static boolean tooLong(String value, int maxLength) {
++        return value != null && value.length() > maxLength;
++    }
++
++    private static AiAssessment fallbackAssessment() {
++        return new AiAssessment(null, null, null, null, null, AiMode.FALLBACK, null);
++    }
++
++    private void publishSubmitted(SessionUser actor, TicketDetail detail) {
++        TicketSubmittedEvent event = new TicketSubmittedEvent(
++                detail.getId(),
++                actor.id(),
++                detail.getTitle(),
++                detail.getAiMode(),
++                detail.getAiModel(),
++                Instant.now());
++        try {
++            submittedEvents.fireAsync(event).whenComplete((ignored, error) -> {
++                if (error != null) {
++                    LOGGER.log(Level.WARNING,
++                            "TicketSubmittedEvent observer failed for ticket " + detail.getId(), error);
++                }
++            });
++        } catch (RuntimeException exception) {
++            LOGGER.log(Level.WARNING,
++                    "Could not publish TicketSubmittedEvent for ticket " + detail.getId(), exception);
++        }
++    }
++
++    private void publishDecided(SessionUser actor, TicketDetail detail) {
++        ApprovalView approval = detail.getApproval();
++        if (approval == null) {
++            LOGGER.warning("Ticket decision succeeded but approval data is missing; skipping event for ticket "
++                    + detail.getId());
++            return;
++        }
++
++        TicketDecidedEvent event = new TicketDecidedEvent(
++                detail.getId(),
++                actor.id(),
++                detail.getSubmittedBy().getId(),
++                detail.getTitle(),
++                approval.getDecision(),
++                approval.getComment(),
++                Instant.parse(approval.getCreatedAt()));
++        try {
++            decidedEvents.fireAsync(event).whenComplete((ignored, error) -> {
++                if (error != null) {
++                    LOGGER.log(Level.WARNING,
++                            "TicketDecidedEvent observer failed for ticket " + detail.getId(), error);
++                }
++            });
++        } catch (RuntimeException exception) {
++            LOGGER.log(Level.WARNING,
++                    "Could not publish TicketDecidedEvent for ticket " + detail.getId(), exception);
++        }
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketStatus.java b/src/main/java/com/cst3492/ticket/ticket/TicketStatus.java
+new file mode 100644
+index 0000000..88c94b5
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketStatus.java
+@@ -0,0 +1,8 @@
++package com.cst3492.ticket.ticket;
++
++public enum TicketStatus {
++    SUBMITTED,
++    PENDING_APPROVAL,
++    APPROVED,
++    REJECTED
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketSummary.java b/src/main/java/com/cst3492/ticket/ticket/TicketSummary.java
+new file mode 100644
+index 0000000..db4f961
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketSummary.java
+@@ -0,0 +1,106 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.UserView;
++
++public class TicketSummary {
++
++    private long id;
++    private String title;
++    private TicketStatus status;
++    private Category category;
++    private Priority priority;
++    private RiskLevel riskLevel;
++    private AiMode aiMode;
++    private String aiModel;
++    private UserView submittedBy;
++    private String createdAt;
++    private String updatedAt;
++
++    public long getId() {
++        return id;
++    }
++
++    public void setId(long id) {
++        this.id = id;
++    }
++
++    public String getTitle() {
++        return title;
++    }
++
++    public void setTitle(String title) {
++        this.title = title;
++    }
++
++    public TicketStatus getStatus() {
++        return status;
++    }
++
++    public void setStatus(TicketStatus status) {
++        this.status = status;
++    }
++
++    public Category getCategory() {
++        return category;
++    }
++
++    public void setCategory(Category category) {
++        this.category = category;
++    }
++
++    public Priority getPriority() {
++        return priority;
++    }
++
++    public void setPriority(Priority priority) {
++        this.priority = priority;
++    }
++
++    public RiskLevel getRiskLevel() {
++        return riskLevel;
++    }
++
++    public void setRiskLevel(RiskLevel riskLevel) {
++        this.riskLevel = riskLevel;
++    }
++
++    public AiMode getAiMode() {
++        return aiMode;
++    }
++
++    public void setAiMode(AiMode aiMode) {
++        this.aiMode = aiMode;
++    }
++
++    public String getAiModel() {
++        return aiModel;
++    }
++
++    public void setAiModel(String aiModel) {
++        this.aiModel = aiModel;
++    }
++
++    public UserView getSubmittedBy() {
++        return submittedBy;
++    }
++
++    public void setSubmittedBy(UserView submittedBy) {
++        this.submittedBy = submittedBy;
++    }
++
++    public String getCreatedAt() {
++        return createdAt;
++    }
++
++    public void setCreatedAt(String createdAt) {
++        this.createdAt = createdAt;
++    }
++
++    public String getUpdatedAt() {
++        return updatedAt;
++    }
++
++    public void setUpdatedAt(String updatedAt) {
++        this.updatedAt = updatedAt;
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/TicketTransactionalService.java b/src/main/java/com/cst3492/ticket/ticket/TicketTransactionalService.java
+new file mode 100644
+index 0000000..4679e01
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/TicketTransactionalService.java
+@@ -0,0 +1,101 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.ai.AiAssessment;
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.auth.SessionUser;
++import com.cst3492.ticket.auth.User;
++import com.cst3492.ticket.auth.UserRepository;
++import com.cst3492.ticket.common.ApiException;
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.inject.Inject;
++import jakarta.transaction.Transactional;
++import jakarta.ws.rs.core.Response;
++
++import java.util.List;
++
++/**
++ * Transactional boundary for ticket reads and writes. The non-transactional
++ * facade in {@link TicketService} calls this bean so external AI calls and
++ * post-commit event publishing do not hold a database transaction.
++ */
++@ApplicationScoped
++public class TicketTransactionalService {
++
++    @Inject
++    private TicketRepository tickets;
++
++    @Inject
++    private UserRepository users;
++
++    @Transactional
++    public TicketDetail create(SessionUser actor, TicketCreateRequest request, AiAssessment assessment) {
++        TicketPolicy.requireEmployee(actor.role());
++        User submitter = users.findById(actor.id())
++                .orElseThrow(TicketTransactionalService::unauthenticated);
++
++        Ticket ticket = new Ticket(request.getTitle(), request.getDescription(), submitter);
++        ticket.setStatus(TicketStatus.PENDING_APPROVAL);
++        if (assessment == null) {
++            ticket.setAiMode(AiMode.FALLBACK);
++        } else {
++            ticket.setAiMode(assessment.aiMode() == null ? AiMode.FALLBACK : assessment.aiMode());
++            ticket.setCategory(assessment.category());
++            ticket.setPriority(assessment.priority());
++            ticket.setRiskLevel(assessment.riskLevel());
++            ticket.setSummary(assessment.summary());
++            ticket.setSuggestion(assessment.suggestion());
++            ticket.setAiModel(assessment.aiModel());
++        }
++
++        tickets.persist(ticket);
++        tickets.flush();
++        return TicketMapper.toDetail(ticket, null);
++    }
++
++    @Transactional
++    public List<TicketSummary> list(SessionUser actor, TicketStatus status) {
++        List<Ticket> matches = actor.role() == Role.ADMIN
++                ? tickets.findAll(status)
++                : tickets.findBySubmitter(actor.id(), status);
++        return matches.stream().map(TicketMapper::toSummary).toList();
++    }
++
++    @Transactional
++    public TicketDetail get(SessionUser actor, long ticketId) {
++        Ticket ticket = tickets.findById(ticketId).orElseThrow(TicketTransactionalService::notFound);
++        if (actor.role() != Role.ADMIN && ticket.getSubmittedBy().getId() != actor.id()) {
++            throw notFound();
++        }
++        ApprovalRecord approval = tickets.findApprovalByTicketId(ticketId).orElse(null);
++        return TicketMapper.toDetail(ticket, approval);
++    }
++
++    @Transactional
++    public TicketDetail decide(SessionUser actor, long ticketId, TicketDecisionRequest request) {
++        TicketPolicy.requireAdmin(actor.role());
++        Ticket ticket = tickets.findByIdForUpdate(ticketId)
++                .orElseThrow(TicketTransactionalService::notFound);
++        TicketStatus nextStatus = TicketPolicy.nextStatus(ticket.getStatus(), request.getDecision());
++        User reviewer = users.findById(actor.id())
++                .orElseThrow(TicketTransactionalService::unauthenticated);
++
++        ticket.setStatus(nextStatus);
++        String comment = request.getComment();
++        if (comment != null && comment.isBlank()) {
++            comment = null;
++        }
++        ApprovalRecord approval = new ApprovalRecord(ticket, reviewer, request.getDecision(), comment);
++        tickets.persist(approval);
++        tickets.flush();
++        return TicketMapper.toDetail(ticket, approval);
++    }
++
++    private static ApiException notFound() {
++        return new ApiException(Response.Status.NOT_FOUND, "TICKET_NOT_FOUND", "Ticket not found.");
++    }
++
++    private static ApiException unauthenticated() {
++        return new ApiException(Response.Status.UNAUTHORIZED,
++                "UNAUTHENTICATED", "Authenticated user no longer exists.");
++    }
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/event/TicketDecidedEvent.java b/src/main/java/com/cst3492/ticket/ticket/event/TicketDecidedEvent.java
+new file mode 100644
+index 0000000..86b72ab
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/event/TicketDecidedEvent.java
+@@ -0,0 +1,19 @@
++package com.cst3492.ticket.ticket.event;
++
++import com.cst3492.ticket.ticket.Decision;
++
++import java.time.Instant;
++
++/**
++ * Immutable snapshot published after a human decision transaction commits.
++ */
++public record TicketDecidedEvent(
++        long ticketId,
++        long actorId,
++        long submitterId,
++        String title,
++        Decision decision,
++        String comment,
++        Instant decidedAt
++) {
++}
+diff --git a/src/main/java/com/cst3492/ticket/ticket/event/TicketSubmittedEvent.java b/src/main/java/com/cst3492/ticket/ticket/event/TicketSubmittedEvent.java
+new file mode 100644
+index 0000000..95c2f20
+--- /dev/null
++++ b/src/main/java/com/cst3492/ticket/ticket/event/TicketSubmittedEvent.java
+@@ -0,0 +1,18 @@
++package com.cst3492.ticket.ticket.event;
++
++import com.cst3492.ticket.ticket.AiMode;
++
++import java.time.Instant;
++
++/**
++ * Immutable snapshot published after a ticket transaction commits.
++ */
++public record TicketSubmittedEvent(
++        long ticketId,
++        long actorId,
++        String title,
++        AiMode aiMode,
++        String aiModel,
++        Instant occurredAt
++) {
++}
+diff --git a/src/main/resources/META-INF/persistence.xml b/src/main/resources/META-INF/persistence.xml
+new file mode 100644
+index 0000000..bd02b78
+--- /dev/null
++++ b/src/main/resources/META-INF/persistence.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<persistence xmlns="https://jakarta.ee/xml/ns/persistence"
++             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
++             xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence https://jakarta.ee/xml/ns/persistence/persistence_3_0.xsd"
++             version="3.0">
++    <persistence-unit name="smartticketPU" transaction-type="JTA">
++        <jta-data-source>java:jboss/datasources/SmartTicketDS</jta-data-source>
++        <exclude-unlisted-classes>false</exclude-unlisted-classes>
++        <properties>
++            <property name="jakarta.persistence.schema-generation.database.action" value="update"/>
++        </properties>
++    </persistence-unit>
++</persistence>
+diff --git a/src/main/webapp/WEB-INF/web.xml b/src/main/webapp/WEB-INF/web.xml
+new file mode 100644
+index 0000000..59a1646
+--- /dev/null
++++ b/src/main/webapp/WEB-INF/web.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee"
++         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
++         xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee https://jakarta.ee/xml/ns/jakartaee/web-app_6_0.xsd"
++         version="6.0">
++    <display-name>SmartTicket</display-name>
++    <session-config>
++        <session-timeout>30</session-timeout>
++        <cookie-config>
++            <http-only>true</http-only>
++            <secure>false</secure>
++        </cookie-config>
++        <tracking-mode>COOKIE</tracking-mode>
++    </session-config>
++</web-app>
+diff --git a/src/main/webapp/openapi.yaml b/src/main/webapp/openapi.yaml
+index c5d0cbf..56ccd31 100644
+--- a/src/main/webapp/openapi.yaml
++++ b/src/main/webapp/openapi.yaml
+@@ -119,6 +119,12 @@ paths:
+       responses:
+         '201':
+           description: Ticket created with an AI assessment.
++          headers:
++            Location:
++              description: URI of the created ticket.
++              schema:
++                type: string
++                format: uri
+           content:
+             application/json:
+               schema:
+diff --git a/src/test/java/com/cst3492/ticket/auth/AuthServiceTest.java b/src/test/java/com/cst3492/ticket/auth/AuthServiceTest.java
+new file mode 100644
+index 0000000..ef7c143
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/auth/AuthServiceTest.java
+@@ -0,0 +1,63 @@
++package com.cst3492.ticket.auth;
++
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.mockito.InjectMocks;
++import org.mockito.Mock;
++import org.mockito.junit.jupiter.MockitoExtension;
++
++import java.util.Optional;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.verifyNoInteractions;
++import static org.mockito.Mockito.when;
++
++@ExtendWith(MockitoExtension.class)
++class AuthServiceTest {
++
++    @Mock
++    private UserRepository users;
++
++    @Mock
++    private PasswordHasher passwordHasher;
++
++    @InjectMocks
++    private AuthService authService;
++
++    @Test
++    void authenticatesWithMatchingPassword() {
++        User user = mock(User.class);
++        when(user.getId()).thenReturn(7L);
++        when(user.getUsername()).thenReturn("employee");
++        when(user.getDisplayName()).thenReturn("Demo Employee");
++        when(user.getRole()).thenReturn(Role.EMPLOYEE);
++        when(user.getPasswordHash()).thenReturn("stored-hash");
++        when(users.findByUsername("employee")).thenReturn(Optional.of(user));
++        when(passwordHasher.verify("secret", "stored-hash")).thenReturn(true);
++
++        Optional<SessionUser> result = authService.authenticate(" employee ", "secret");
++
++        assertTrue(result.isPresent());
++        assertEquals(new SessionUser(7L, "employee", "Demo Employee", Role.EMPLOYEE), result.get());
++        verify(passwordHasher).verify("secret", "stored-hash");
++    }
++
++    @Test
++    void rejectsWrongPassword() {
++        User user = mock(User.class);
++        when(user.getPasswordHash()).thenReturn("stored-hash");
++        when(users.findByUsername("employee")).thenReturn(Optional.of(user));
++        when(passwordHasher.verify("wrong", "stored-hash")).thenReturn(false);
++
++        assertTrue(authService.authenticate("employee", "wrong").isEmpty());
++    }
++
++    @Test
++    void rejectsMissingCredentialsWithoutDatabaseAccess() {
++        assertTrue(authService.authenticate(null, null).isEmpty());
++        verifyNoInteractions(users, passwordHasher);
++    }
++}
+diff --git a/src/test/java/com/cst3492/ticket/auth/PasswordHasherTest.java b/src/test/java/com/cst3492/ticket/auth/PasswordHasherTest.java
+new file mode 100644
+index 0000000..8149410
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/auth/PasswordHasherTest.java
+@@ -0,0 +1,34 @@
++package com.cst3492.ticket.auth;
++
++import org.junit.jupiter.api.Test;
++
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++class PasswordHasherTest {
++
++    private final PasswordHasher hasher = new PasswordHasher();
++
++    @Test
++    void hashesAndVerifiesPassword() {
++        String hash = hasher.hash("correct horse battery staple");
++
++        assertNotEquals("correct horse battery staple", hash);
++        assertTrue(hash.startsWith("pbkdf2_sha256$"));
++        assertTrue(hasher.verify("correct horse battery staple", hash));
++        assertFalse(hasher.verify("wrong password", hash));
++    }
++
++    @Test
++    void usesANewSaltForEachHash() {
++        assertNotEquals(hasher.hash("same password"), hasher.hash("same password"));
++    }
++
++    @Test
++    void rejectsMalformedHashes() {
++        assertFalse(hasher.verify("password", "not-a-password-hash"));
++        assertFalse(hasher.verify("password", "pbkdf2_sha256$not-a-number$salt$hash"));
++        assertFalse(hasher.verify("password", null));
++    }
++}
+diff --git a/src/test/java/com/cst3492/ticket/ticket/TicketPolicyTest.java b/src/test/java/com/cst3492/ticket/ticket/TicketPolicyTest.java
+new file mode 100644
+index 0000000..522beca
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/ticket/TicketPolicyTest.java
+@@ -0,0 +1,48 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.common.ApiException;
++import jakarta.ws.rs.core.Response;
++import org.junit.jupiter.api.Test;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++class TicketPolicyTest {
++
++    @Test
++    void approvesAndRejectsOnlyPendingTickets() {
++        assertEquals(TicketStatus.APPROVED,
++                TicketPolicy.nextStatus(TicketStatus.PENDING_APPROVAL, Decision.APPROVE));
++        assertEquals(TicketStatus.REJECTED,
++                TicketPolicy.nextStatus(TicketStatus.PENDING_APPROVAL, Decision.REJECT));
++    }
++
++    @Test
++    void rejectsIllegalStateTransitions() {
++        for (TicketStatus status : new TicketStatus[]{
++                TicketStatus.SUBMITTED, TicketStatus.APPROVED, TicketStatus.REJECTED}) {
++            ApiException exception = assertThrows(ApiException.class,
++                    () -> TicketPolicy.nextStatus(status, Decision.APPROVE));
++            assertEquals(Response.Status.CONFLICT, exception.getStatus());
++            assertEquals("INVALID_TICKET_STATE", exception.getCode());
++        }
++    }
++
++    @Test
++    void validatesRoleAndDecision() {
++        ApiException employeeDecision = assertThrows(ApiException.class,
++                () -> TicketPolicy.requireAdmin(Role.EMPLOYEE));
++        assertEquals(Response.Status.FORBIDDEN, employeeDecision.getStatus());
++
++        ApiException adminSubmission = assertThrows(ApiException.class,
++                () -> TicketPolicy.requireEmployee(Role.ADMIN));
++        assertEquals(Response.Status.FORBIDDEN, adminSubmission.getStatus());
++
++        ApiException missingDecision = assertThrows(ApiException.class,
++                () -> TicketPolicy.nextStatus(TicketStatus.PENDING_APPROVAL, null));
++        assertEquals(Response.Status.BAD_REQUEST, missingDecision.getStatus());
++        assertTrue(missingDecision.getFieldErrors().containsKey("decision"));
++    }
++}
+diff --git a/src/test/java/com/cst3492/ticket/ticket/TicketServiceTest.java b/src/test/java/com/cst3492/ticket/ticket/TicketServiceTest.java
+new file mode 100644
+index 0000000..fe41caf
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/ticket/TicketServiceTest.java
+@@ -0,0 +1,266 @@
++package com.cst3492.ticket.ticket;
++
++import com.cst3492.ticket.ai.AiAssessment;
++import com.cst3492.ticket.ai.AiAssessmentService;
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.auth.SessionUser;
++import com.cst3492.ticket.auth.UserView;
++import com.cst3492.ticket.common.ApiException;
++import com.cst3492.ticket.ticket.event.TicketDecidedEvent;
++import com.cst3492.ticket.ticket.event.TicketSubmittedEvent;
++import jakarta.enterprise.event.Event;
++import jakarta.enterprise.inject.Instance;
++import jakarta.ws.rs.core.Response;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.EnumSource;
++import org.mockito.ArgumentCaptor;
++import org.mockito.InjectMocks;
++import org.mockito.Mock;
++import org.mockito.junit.jupiter.MockitoExtension;
++import org.mockito.junit.jupiter.MockitoSettings;
++import org.mockito.quality.Strictness;
++
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.CompletionStage;
++import java.util.logging.Handler;
++import java.util.logging.Level;
++import java.util.logging.LogRecord;
++import java.util.logging.Logger;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.verifyNoInteractions;
++import static org.mockito.Mockito.when;
++
++@ExtendWith(MockitoExtension.class)
++@MockitoSettings(strictness = Strictness.LENIENT)
++class TicketServiceTest {
++
++    private static final SessionUser EMPLOYEE =
++            new SessionUser(1L, "employee", "Demo Employee", Role.EMPLOYEE);
++    private static final SessionUser ADMIN =
++            new SessionUser(3L, "admin", "Demo Admin", Role.ADMIN);
++
++    @Mock
++    private TicketTransactionalService transactionalService;
++
++    @Mock
++    private Instance<AiAssessmentService> aiServices;
++
++    @Mock
++    private Event<TicketSubmittedEvent> submittedEvents;
++
++    @Mock
++    private Event<TicketDecidedEvent> decidedEvents;
++
++    @InjectMocks
++    private TicketService ticketService;
++
++    @Test
++    void usesFallbackWhenNoAiImplementationIsInstalled() {
++        when(aiServices.isUnsatisfied()).thenReturn(true);
++        when(transactionalService.create(eq(EMPLOYEE), any(), any()))
++                .thenReturn(ticketDetail(AiMode.FALLBACK));
++        stubSubmittedEvent();
++
++        TicketDetail result = ticketService.create(EMPLOYEE,
++                new TicketCreateRequest("VPN access", "Cannot connect."));
++
++        ArgumentCaptor<AiAssessment> assessment = ArgumentCaptor.forClass(AiAssessment.class);
++        verify(transactionalService).create(eq(EMPLOYEE), any(), assessment.capture());
++        assertEquals(AiMode.FALLBACK, assessment.getValue().aiMode());
++        assertNull(assessment.getValue().summary());
++        verify(submittedEvents).fireAsync(any(TicketSubmittedEvent.class));
++        assertEquals(AiMode.FALLBACK, result.getAiMode());
++    }
++
++    @Test
++    void rejectsNonEmployeeBeforeCallingAiOrPublishing() {
++        TicketCreateRequest request = new TicketCreateRequest("VPN access", "Cannot connect.");
++
++        ApiException exception = assertThrows(ApiException.class,
++                () -> ticketService.create(ADMIN, request));
++
++        assertEquals(Response.Status.FORBIDDEN, exception.getStatus());
++        verifyNoInteractions(aiServices, transactionalService, submittedEvents, decidedEvents);
++    }
++
++    @Test
++    void passesSuccessfulAiAssessmentToTransactionalService() {
++        AiAssessmentService aiService = mock(AiAssessmentService.class);
++        AiAssessment assessment = new AiAssessment(Category.IT_SUPPORT, Priority.MEDIUM,
++                RiskLevel.LOW, "VPN connection issue", "Reset the VPN profile.", AiMode.LLM, "test-model");
++        when(aiServices.isUnsatisfied()).thenReturn(false);
++        when(aiServices.get()).thenReturn(aiService);
++        when(aiService.assess("VPN access", "Cannot connect.")).thenReturn(assessment);
++        when(transactionalService.create(eq(EMPLOYEE), any(), any()))
++                .thenReturn(ticketDetail(AiMode.LLM));
++        stubSubmittedEvent();
++
++        ticketService.create(EMPLOYEE, new TicketCreateRequest("VPN access", "Cannot connect."));
++
++        ArgumentCaptor<AiAssessment> captured = ArgumentCaptor.forClass(AiAssessment.class);
++        verify(transactionalService).create(eq(EMPLOYEE), any(), captured.capture());
++        assertEquals(assessment, captured.getValue());
++    }
++
++    @Test
++    void usesFallbackWhenAiImplementationThrows() {
++        AiAssessmentService aiService = mock(AiAssessmentService.class);
++        when(aiServices.isUnsatisfied()).thenReturn(false);
++        when(aiServices.get()).thenReturn(aiService);
++        when(aiService.assess(any(), any())).thenThrow(new IllegalStateException("provider unavailable"));
++        when(transactionalService.create(eq(EMPLOYEE), any(), any()))
++                .thenReturn(ticketDetail(AiMode.FALLBACK));
++        stubSubmittedEvent();
++
++        ticketService.create(EMPLOYEE, new TicketCreateRequest("VPN access", "Cannot connect."));
++
++        ArgumentCaptor<AiAssessment> captured = ArgumentCaptor.forClass(AiAssessment.class);
++        verify(transactionalService).create(eq(EMPLOYEE), any(), captured.capture());
++        assertEquals(AiMode.FALLBACK, captured.getValue().aiMode());
++    }
++
++    @Test
++    void doesNotLogRawProviderExceptionDetails() {
++        AiAssessmentService aiService = mock(AiAssessmentService.class);
++        when(aiServices.isUnsatisfied()).thenReturn(false);
++        when(aiServices.get()).thenReturn(aiService);
++        when(aiService.assess(any(), any()))
++                .thenThrow(new IllegalStateException("provider-secret-token"));
++        when(transactionalService.create(eq(EMPLOYEE), any(), any()))
++                .thenReturn(ticketDetail(AiMode.FALLBACK));
++        stubSubmittedEvent();
++
++        List<LogRecord> records = new ArrayList<>();
++        Handler handler = new Handler() {
++            @Override
++            public void publish(LogRecord record) {
++                records.add(record);
++            }
++
++            @Override
++            public void flush() {
++            }
++
++            @Override
++            public void close() {
++            }
++        };
++        Logger logger = Logger.getLogger(TicketService.class.getName());
++        Level previousLevel = logger.getLevel();
++        logger.setLevel(Level.ALL);
++        logger.addHandler(handler);
++        try {
++            ticketService.create(EMPLOYEE, new TicketCreateRequest("VPN access", "Cannot connect."));
++        } finally {
++            logger.removeHandler(handler);
++            logger.setLevel(previousLevel);
++        }
++
++        assertTrue(records.stream().noneMatch(record ->
++                String.valueOf(record.getMessage()).contains("provider-secret-token")));
++        assertTrue(records.stream().allMatch(record -> record.getThrown() == null));
++    }
++
++    @ParameterizedTest
++    @EnumSource(value = AiMode.class, names = {"LLM", "MOCK"})
++    void fallsBackWhenAssessmentForAiModeIsIncomplete(AiMode mode) {
++        AiAssessmentService aiService = mock(AiAssessmentService.class);
++        AiAssessment incomplete = new AiAssessment(null, null, null, " ", "", mode, "test-model");
++        when(aiServices.isUnsatisfied()).thenReturn(false);
++        when(aiServices.get()).thenReturn(aiService);
++        when(aiService.assess("VPN access", "Cannot connect.")).thenReturn(incomplete);
++        when(transactionalService.create(eq(EMPLOYEE), any(), any()))
++                .thenReturn(ticketDetail(AiMode.FALLBACK));
++        stubSubmittedEvent();
++
++        ticketService.create(EMPLOYEE, new TicketCreateRequest("VPN access", "Cannot connect."));
++
++        ArgumentCaptor<AiAssessment> captured = ArgumentCaptor.forClass(AiAssessment.class);
++        verify(transactionalService).create(eq(EMPLOYEE), any(), captured.capture());
++        assertEquals(AiMode.FALLBACK, captured.getValue().aiMode());
++        assertNull(captured.getValue().category());
++        assertNull(captured.getValue().priority());
++        assertNull(captured.getValue().riskLevel());
++        assertNull(captured.getValue().summary());
++        assertNull(captured.getValue().suggestion());
++        ArgumentCaptor<TicketSubmittedEvent> event = ArgumentCaptor.forClass(TicketSubmittedEvent.class);
++        verify(submittedEvents).fireAsync(event.capture());
++        assertEquals(AiMode.FALLBACK, event.getValue().aiMode());
++    }
++
++    @Test
++    void publishesDecisionEventAfterTransactionalDecision() {
++        TicketDecisionRequest request = new TicketDecisionRequest(Decision.APPROVE, "Approved.");
++        when(transactionalService.decide(eq(ADMIN), eq(42L), eq(request)))
++                .thenReturn(decidedTicketDetail("Approved.", "2026-12-18T12:00:00Z"));
++        when(decidedEvents.fireAsync(any())).thenReturn(completedStage());
++
++        ticketService.decide(ADMIN, 42L, request);
++
++        ArgumentCaptor<TicketDecidedEvent> event = ArgumentCaptor.forClass(TicketDecidedEvent.class);
++        verify(decidedEvents).fireAsync(event.capture());
++        assertEquals(42L, event.getValue().ticketId());
++        assertEquals(ADMIN.id(), event.getValue().actorId());
++        assertEquals(EMPLOYEE.id(), event.getValue().submitterId());
++        assertEquals(Decision.APPROVE, event.getValue().decision());
++        assertEquals("Approved.", event.getValue().comment());
++        assertEquals(Instant.parse("2026-12-18T12:00:00Z"), event.getValue().decidedAt());
++    }
++
++    @Test
++    void usesPersistedApprovalDataForDecisionEvent() {
++        TicketDecisionRequest request = new TicketDecisionRequest(Decision.APPROVE, "   ");
++        when(transactionalService.decide(eq(ADMIN), eq(42L), eq(request)))
++                .thenReturn(decidedTicketDetail(null, "2026-12-18T12:00:00Z"));
++        when(decidedEvents.fireAsync(any())).thenReturn(completedStage());
++
++        ticketService.decide(ADMIN, 42L, request);
++
++        ArgumentCaptor<TicketDecidedEvent> event = ArgumentCaptor.forClass(TicketDecidedEvent.class);
++        verify(decidedEvents).fireAsync(event.capture());
++        assertNull(event.getValue().comment());
++        assertEquals(Instant.parse("2026-12-18T12:00:00Z"), event.getValue().decidedAt());
++    }
++
++    private void stubSubmittedEvent() {
++        when(submittedEvents.fireAsync(any())).thenReturn(completedStage());
++    }
++
++    private static <T> CompletionStage<T> completedStage() {
++        return CompletableFuture.completedFuture(null);
++    }
++
++    private static TicketDetail ticketDetail(AiMode aiMode) {
++        TicketDetail detail = new TicketDetail();
++        detail.setId(42L);
++        detail.setTitle("VPN access");
++        detail.setAiMode(aiMode);
++        detail.setSubmittedBy(UserView.from(EMPLOYEE));
++        return detail;
++    }
++
++    private static TicketDetail decidedTicketDetail(String comment, String createdAt) {
++        TicketDetail detail = ticketDetail(AiMode.FALLBACK);
++        detail.setStatus(TicketStatus.APPROVED);
++        ApprovalView approval = new ApprovalView();
++        approval.setDecision(Decision.APPROVE);
++        approval.setComment(comment);
++        approval.setReviewer(UserView.from(ADMIN));
++        approval.setCreatedAt(createdAt);
++        detail.setApproval(approval);
++        return detail;
++    }
++}

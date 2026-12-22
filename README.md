@@ -270,7 +270,11 @@ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约�
 ## 文档
 
 - [三人分工与协作约定](docs/team.md)
-- [架构基线（v1.0）](docs/architecture.md)
+- [架构基线（v1.1）](docs/architecture.md)
 - [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
 - [前端接口对接说明（SPA）](docs/web-integration.md)
 - [OpenAPI v1 契约](src/main/webapp/openapi.yaml)
+- [最终英文报告（PDF）](docs/report/SmartTicket_Final_Report.pdf) · [Markdown 源文件](docs/report/SmartTicket_Final_Report.md)
+- [最终英文演示（PDF）](docs/report/SmartTicket_Final_Presentation.pdf) · [PPTX](docs/report/SmartTicket_Final_Presentation.pptx)
+- [演示讲稿与时间分配（英文）](docs/report/SmartTicket_Presentation_Script.md)
+- [AI4SE 阶段记录与证据索引](docs/ai4se-evidence/README.md)

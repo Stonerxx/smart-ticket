@@ -1,0 +1,28 @@
+SmartTicket — post-redaction real-provider re-check
+Date: 2026-12-22 (Asia/Shanghai)
+Provider configuration: SMARTTICKET_AI_PROVIDER=openai-compatible, model=DeepSeek-V4.1-Flash
+Input: fictional VPN ticket. Key, raw request headers and full model response are not saved.
+
+1) Opt-in LiveAiIT, run from the repository root on JDK 17
+Command:
+  mvn -B -ntp '-Dtest=LiveAiIT' '-Dsmartticket.live=true' test
+
+Observed output (summary):
+  Fictional ticket: mode=LLM category=IT_SUPPORT priority=MEDIUM risk=LOW summaryLength=51 suggestionLength=105
+  Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+  BUILD SUCCESS
+
+2) Full WildFly path
+The SMARTTICKET_AI_* variables were loaded from the local .env into the WildFly process environment
+(the WAR does not read .env directly). A fictional ticket was then submitted through the real
+POST /api/tickets endpoint.
+
+Observed result:
+  status=PENDING_APPROVAL; aiMode=LLM; aiModel=DeepSeek-V4.1-Flash
+  category=IT_SUPPORT; priority=MEDIUM; riskLevel=LOW
+  request duration ~1.7 seconds
+  audit timeline: TICKET_SUBMITTED, then AI_ASSESSED
+
+3) Secret check
+The API key value was searched for in the WildFly server.log after the call; no match was found.
+No API key is included in this evidence file.

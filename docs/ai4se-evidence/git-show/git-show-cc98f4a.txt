@@ -1,0 +1,3067 @@
+commit cc98f4a3613e330893f4419a73bd161ca2894855
+Author: pangleming
+Date: 2026-12-20T18:13:02+08:00
+Subject: feat(web): 同源轻量 SPA，覆盖员工提交与管理员审批主链路 (#10)
+
+
+
+diff --git a/README.md b/README.md
+index e8a32af..bf298e7 100644
+--- a/README.md
++++ b/README.md
+@@ -125,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预
+ └── README.md
+ ```
+ 
+-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路，以及对应的单元测试。AI 适配实现、异步审计/通知、SPA、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。目标模块划分见 [架构基线](docs/architecture.md)。
++当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。AI 适配实现、异步审计/通知接口、Docker/PostgreSQL 和 API 集成测试仍按分工继续实现。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+ 
+ ## 快速开始
+ 
+@@ -169,4 +169,5 @@ AI 与 PostgreSQL 的环境变量命名在 [.env.example](.env.example) 中约
+ - [三人分工与协作约定](docs/team.md)
+ - [架构基线（v1.0）](docs/architecture.md)
+ - [AI 使用记录（AI4SE）](docs/ai-usage-log.md)
++- [前端接口对接说明（SPA）](docs/web-integration.md)
+ - [OpenAPI v1 契约](src/main/webapp/openapi.yaml)
+diff --git a/docs/web-integration.md b/docs/web-integration.md
+new file mode 100644
+index 0000000..9a47b6e
+--- /dev/null
++++ b/docs/web-integration.md
+@@ -0,0 +1,138 @@
++# 前端与后端接口对接说明（SPA · OpenAPI v1）
++
++本文档描述同源轻量 SPA 与后端 REST 接口的对接方式，作为前端（庞乐鸣）与后端（孙铭坤）、AI 与质量（雷凯）之间的接口边界约定。接口契约以 [openapi.yaml](../src/main/webapp/openapi.yaml) 为唯一事实来源，本文档只描述前端如何消费契约，不重复定义契约。
++
++## 1. 运行形态
++
++| 项目 | 约定 |
++| --- | --- |
++| 部署形态 | 与后端同源，随 `smart-ticket.war` 一起部署，部署在根上下文 `/` |
++| 技术栈 | 原生 HTML / CSS / ES Modules，无构建链、无打包步骤 |
++| 入口 | `src/main/webapp/index.html` 只保留 `#app` 容器，由 `app/main.js` 渲染 |
++| 路由 | hash 路由（`#/tickets/1`），避免 WildFly 为 history 路由配置服务端 fallback |
++| 静态资源 | `/app/**`、`/openapi.yaml`、`/swagger-ui/` |
++| 跨域 | 不做 CORS 配置，所有请求同源 |
++
++页面刷新任意 `#/xxx` 都由同一个 `index.html` 承载，服务端不需要额外的 rewrite 规则。
++
++## 2. 认证与会话
++
++- 认证方式为服务端 `HttpSession`，浏览器侧只持有 `JSESSIONID` Cookie（HttpOnly）。
++- 所有请求统一走 `app/api/client.js` 的 `request()`，固定 `credentials: 'include'`，前端不保存任何 token、密钥或 LLM 凭据。
++- 登录成功后后端会更换 Session ID（防会话固定），前端无需感知。
++- 启动流程：`main.js` 先调用 `GET /api/auth/me` 恢复会话，再初始化路由；401 视为「未登录」，不是错误。
++- 任意非登录接口返回 401 时，`client.js` 派发全局 `auth:expired` 事件，`main.js` 清理用户状态、提示重新登录并跳转 `#/login`。
++- 登录接口自身传 `skipAuthEvent`，避免输入错误密码时触发全局跳转。
++
++## 3. 接口对接清单
++
++| 后端接口 | 前端封装（`app/api/endpoints.js`） | 调用位置 |
++| --- | --- | --- |
++| `POST /api/auth/login` | `api.login` | `views/login.js` |
++| `GET /api/auth/me` | `api.me` | `state/session.js`、`main.js` |
++| `POST /api/auth/logout` | `api.logout` | `state/session.js`（顶栏「退出」） |
++| `POST /api/tickets` | `api.createTicket` | `views/employee.js` |
++| `GET /api/tickets?status=` | `api.listTickets` | `views/employee.js`、`views/tickets.js`、`views/admin.js` |
++| `GET /api/tickets/{id}` | `api.getTicket` | `views/ticket-detail.js` |
++| `POST /api/tickets/{id}/decision` | `api.decideTicket` | `views/ticket-detail.js` |
++| `GET /api/tickets/{id}/audit` | `api.getTicketAudit` | `views/ticket-detail.js` |
++| `GET /api/notifications` | `api.listNotifications` | `state/session.js`、`views/notifications.js` |
++| `POST /api/notifications/{id}/read` | `api.markNotificationRead` | `views/notifications.js` |
++
++页面与路由的对应关系：
++
++| 路由 | 页面 | 可见角色 | 依赖接口 |
++| --- | --- | --- | --- |
++| `/login` | 登录 | 未登录 | `auth/login`、`auth/me` |
++| `/employee` | 员工工作台（提交工单 + 最近 5 条） | EMPLOYEE | `tickets`（POST/GET） |
++| `/tickets` | 工单列表（状态筛选） | EMPLOYEE、ADMIN | `tickets?status=` |
++| `/tickets/:id` | 工单详情（AI 面板、审批、审计） | EMPLOYEE、ADMIN | `tickets/{id}`、`decision`、`audit` |
++| `/admin` | 待审批队列 | ADMIN | `tickets?status=PENDING_APPROVAL` |
++| `/notifications` | 通知中心 | EMPLOYEE、ADMIN | `notifications`、`notifications/{id}/read` |
++
++路由守卫行为：未登录访问受保护页面重定向 `#/login`；已登录访问 `#/login` 回到角色首页；角色不符时提示并跳回首页（如员工访问 `#/admin`）。前端守卫只用于体验，真正的权限校验全部由服务端执行。
++
++## 4. 字段与枚举约定
++
++- 用户对象统一为 `UserView`：`id`、`username`、`displayName`、`role`。
++- 时间字段（`createdAt`、`updatedAt`、`approval.createdAt`、审计与通知的 `createdAt`）为 ISO-8601 字符串，前端统一按本地时区格式化展示。
++- 可空字段：`category`、`priority`、`riskLevel`、`aiModel`、`summary`、`suggestion`、`approval`。AI 降级时这些字段为 `null`，前端展示 `—` 并给出降级说明，不视为错误。
++- `TicketSummary` 与 `TicketDetail` 的差异：详情多出 `description`、`summary`、`suggestion`、`approval`；列表接口不返回这些字段。
++- 枚举中文标签集中在 `app/constants.js`，与契约一一对应，新增枚举值必须先改契约再改这里。
++
++| 枚举 | 取值 |
++| --- | --- |
++| `Role` | `EMPLOYEE`、`ADMIN` |
++| `TicketStatus` | `SUBMITTED`、`PENDING_APPROVAL`、`APPROVED`、`REJECTED` |
++| `Category` | `IT_SUPPORT`、`HR`、`FINANCE`、`ADMINISTRATION`、`OTHER` |
++| `Priority` / `RiskLevel` | `LOW`、`MEDIUM`、`HIGH` |
++| `AiMode` | `LLM`、`MOCK`、`FALLBACK` |
++| `Decision` | `APPROVE`、`REJECT` |
++| `AuditAction` | `TICKET_SUBMITTED`、`AI_ASSESSED`、`AI_FALLBACK`、`APPROVED`、`REJECTED` |
++
++## 5. 错误处理约定
++
++后端错误统一为 `{ code, message, fieldErrors }`，前端映射如下：
++
++| HTTP | `code` | 前端表现 |
++| --- | --- | --- |
++| 400 | `VALIDATION_FAILED` | 按 `fieldErrors` 把提示写到对应输入框下方（提交工单、审批意见） |
++| 401 | `UNAUTHENTICATED` | 派发 `auth:expired`：清理状态、提示会话失效、跳转登录页 |
++| 401 | `INVALID_CREDENTIALS` | 登录页展示「用户名或密码错误」，不触发全局跳转 |
++| 403 | `FORBIDDEN` | Toast 提示无权限（如「只有管理员可以审批工单」） |
++| 404 | `TICKET_NOT_FOUND` | 详情页错误态 + 「重试」按钮 |
++| 409 | `INVALID_TICKET_STATE` | Toast 提示状态已变化，并自动重新拉取最新工单 |
++| 0 | `NETWORK_ERROR` | 提示「无法连接后端服务」，页面保持可操作，不白屏 |
++
++`message` 缺失时由 `client.js` 的 `defaultMessage()` 按状态码兜底，因此后端新增错误码不会导致空提示。所有列表与详情区域都有加载态、空状态和错误态三种展示。
++
++## 6. mock 回退机制
++
++后端仍有 3 个接口未实现（审计、通知列表、通知已读），前端按契约做了自动回退，避免接口缺失导致白屏。
++
++触发条件（二者之一）：
++
++1. 请求携带了 mock 工厂，且响应状态为 `404` 或 `501`；
++2. 请求携带了 mock 工厂，且网络不可用（`fetch` 抛错）。
++
++具体行为：
++
++- mock 工厂只在 `endpoints.js` 中为上述 3 个接口配置，其余 7 个接口没有 mock，失败即按真实错误处理。
++- 一旦回退，路径记入 `mockedPaths`，可通过 `isMocked(path)` 查询。
++- 控制台打印 `[mock] <path> 回退到演示数据（原因：HTTP 404/网络不可用）。后端接口就绪后会自动使用真实数据。`
++- 页面在审计时间线、通知中心顶部显示「演示数据（已标注 mock）」提示条。
++- 审计 mock 由当前工单的真实状态推导（提交 → AI 评估/降级 → 审批），不是伪造的独立数据；通知 mock 为 3 条固定演示记录。
++
++切换到真实数据的唯一条件是后端实现对应接口并返回 2xx：前端代码无需改动。确认后端就绪并验证通过后，删除 `endpoints.js` 中对应 `mock` 工厂与 `app/mocks/data.js` 即可，`client.js` 与视图层的 `isMocked` 判断可一并清理。
++
++## 7. 与真实后端联调
++
++1. 构建：`mvn clean package`，产物 `target/smart-ticket.war`。
++2. 在 WildFly 31 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地可用 H2，最终为 PostgreSQL）。
++3. 部署 WAR 到根上下文，访问 `http://localhost:8080/`。
++4. 用 `employee / employee123` 登录，提交一张工单，确认详情页 `aiMode` 显示正确。
++5. 用 `admin / admin123` 登录，在待审批队列处理该工单，填写审批意见。
++6. 回到 `employee`，检查状态、通知与审计时间线。
++7. 打开浏览器控制台，确认只有审计与通知两个路径出现 `[mock]` 日志，且无未捕获异常。
++
++联调检查清单：
++
++- [ ] 登录、登出、刷新页面后会话保持正常。
++- [ ] 员工只能看到自己的工单，管理员能看到全部。
++- [ ] 员工提交后状态为 `PENDING_APPROVAL`，管理员可通过或驳回。
++- [ ] 非 `PENDING_APPROVAL` 工单不再展示审批按钮，重复审批返回 409。
++- [ ] 提交空标题或超长内容时，错误提示落在对应字段下方。
++- [ ] 会话过期后任意操作跳转登录页，不出现空白页。
++- [ ] `aiMode = FALLBACK` 时 AI 面板显示降级说明而非空白。
++
++## 8. 已知限制
++
++- 使用 hash 路由，URL 带 `#`；如需 history 路由，需要服务端为 SPA 增加 fallback 规则。
++- 无前端构建链，因此没有前端单元测试，质量保障依赖后端测试与联调检查清单。
++- 顶栏未读数由 `GET /api/notifications` 全量数据计算，后端暂未提供独立未读计数接口；通知量增大后需要评估分页。
++- AI 适配实现尚未安装时，所有工单 `aiMode` 固定为 `FALLBACK`、AI 字段为 `null`，详情页按降级态展示。
++- 审批决定提交后不可修改（契约与后端一致），前端不做二次编辑入口。
++
++## 9. 变更同步约定
++
++改动接口路径、DTO 字段、枚举值或状态流转时，顺序固定为：先更新 `openapi.yaml` → 再同步后端实现 → 再更新 `app/api/endpoints.js` 与 `app/constants.js` → 最后更新本文档。三者不一致时以 `openapi.yaml` 为准，并在 PR 中说明影响的前端页面。
+diff --git a/src/main/webapp/app/api/client.js b/src/main/webapp/app/api/client.js
+new file mode 100644
+index 0000000..c2384e7
+--- /dev/null
++++ b/src/main/webapp/app/api/client.js
+@@ -0,0 +1,127 @@
++/**
++ * 同源 fetch 封装。
++ * - 统一携带 Session Cookie（credentials: 'include'），不做 CORS 配置；
++ * - 统一解析后端 ApiError 结构 { code, message, fieldErrors }；
++ * - 对尚未由后端实现的接口，在 404/501 或网络不可用时按调用方配置回退 mock 数据，
++ *   保证页面不会因接口缺失而白屏，并在控制台明确标注 [mock]。
++ */
++
++const API_BASE = '/api';
++
++/** 记录本次会话中实际回退过 mock 的接口路径，供视图提示使用。 */
++const mockedPaths = new Set();
++
++/**
++ * 统一的 API 错误类型，保留 HTTP 状态、业务错误码与字段级错误。
++ */
++export class ApiError extends Error {
++  constructor({ status, code, message, fieldErrors = {} }) {
++    super(message);
++    this.name = 'ApiError';
++    this.status = status;
++    this.code = code;
++    this.fieldErrors = fieldErrors;
++  }
++}
++
++/**
++ * 判断某个接口路径是否已经回退到了 mock 数据。
++ * @param {string} path 以 / 开头的 API 路径
++ * @returns {boolean}
++ */
++export function isMocked(path) {
++  return mockedPaths.has(path);
++}
++
++/**
++ * 根据状态码给出兜底提示文案（后端未返回 message 时使用）。
++ */
++function defaultMessage(status) {
++  switch (status) {
++    case 400:
++      return '请求参数有误，请检查后重试。';
++    case 401:
++      return '登录状态已失效，请重新登录。';
++    case 403:
++      return '当前账号没有执行该操作的权限。';
++    case 404:
++      return '请求的资源不存在。';
++    case 409:
++      return '当前工单状态不允许该操作。';
++    default:
++      return `请求失败（HTTP ${status}）。`;
++  }
++}
++
++/**
++ * 发起一次同源 API 请求。
++ * @param {string} path 以 / 开头的路径，例如 /tickets/1
++ * @param {object} [options]
++ * @param {string} [options.method] HTTP 方法，默认 GET
++ * @param {object} [options.body] JSON 请求体
++ * @param {() => any} [options.mock] mock 工厂，仅在接口 404/501 或网络不可用时调用
++ * @param {boolean} [options.skipAuthEvent] 为 true 时 401 不触发全局登录失效事件
++ * @returns {Promise<any>} 解析后的响应体；204 返回 null
++ */
++export async function request(path, options = {}) {
++  const { method = 'GET', body, mock, skipAuthEvent = false } = options;
++
++  let response;
++  try {
++    response = await fetch(API_BASE + path, {
++      method,
++      credentials: 'include',
++      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
++      body: body === undefined ? undefined : JSON.stringify(body),
++    });
++  } catch (cause) {
++    if (mock) {
++      return useMock(path, '网络不可用', mock);
++    }
++    throw new ApiError({
++      status: 0,
++      code: 'NETWORK_ERROR',
++      message: '无法连接后端服务，请确认应用已启动。',
++    });
++  }
++
++  // 后端尚未实现的接口：按约定自动回退 mock，而不是把 404 抛给页面。
++  if (mock && (response.status === 404 || response.status === 501)) {
++    return useMock(path, `HTTP ${response.status}`, mock);
++  }
++
++  if (response.status === 204) {
++    return null;
++  }
++
++  const contentType = response.headers.get('Content-Type') || '';
++  const data = contentType.includes('application/json')
++    ? await response.json().catch(() => null)
++    : null;
++
++  if (!response.ok) {
++    const error = new ApiError({
++      status: response.status,
++      code: data?.code || `HTTP_${response.status}`,
++      message: data?.message || defaultMessage(response.status),
++      fieldErrors: data?.fieldErrors || {},
++    });
++
++    // 401 统一交给全局处理：清理会话并跳转登录页。登录接口本身除外。
++    if (response.status === 401 && !skipAuthEvent) {
++      window.dispatchEvent(new CustomEvent('auth:expired'));
++    }
++    throw error;
++  }
++
++  return data;
++}
++
++/**
++ * 执行 mock 回退并打印明确日志，便于演示时区分真实数据与演示数据。
++ */
++function useMock(path, reason, factory) {
++  mockedPaths.add(path);
++  console.warn(`[mock] ${path} 回退到演示数据（原因：${reason}）。后端接口就绪后会自动使用真实数据。`);
++  return factory();
++}
+diff --git a/src/main/webapp/app/api/endpoints.js b/src/main/webapp/app/api/endpoints.js
+new file mode 100644
+index 0000000..9f6c737
+--- /dev/null
++++ b/src/main/webapp/app/api/endpoints.js
+@@ -0,0 +1,76 @@
++/**
++ * API 端点封装，路径与字段严格对齐 src/main/webapp/openapi.yaml。
++ * 已实现的接口直接走真实请求；审计与通知接口传入 mock 工厂，
++ * 在后端尚未实现（404/501）或网络不可用时自动回退演示数据。
++ */
++
++import { request } from './client.js';
++import {
++  markMockNotificationRead,
++  mockAuditForTicket,
++  mockNotifications,
++} from '../mocks/data.js';
++
++export const api = {
++  /** POST /api/auth/login */
++  login(username, password) {
++    return request('/auth/login', {
++      method: 'POST',
++      body: { username, password },
++      skipAuthEvent: true,
++    });
++  },
++
++  /** POST /api/auth/logout */
++  logout() {
++    return request('/auth/logout', { method: 'POST' });
++  },
++
++  /** GET /api/auth/me */
++  me() {
++    return request('/auth/me');
++  },
++
++  /** POST /api/tickets */
++  createTicket(payload) {
++    return request('/tickets', { method: 'POST', body: payload });
++  },
++
++  /** GET /api/tickets?status= */
++  listTickets(status) {
++    return request(`/tickets${status ? `?status=${encodeURIComponent(status)}` : ''}`);
++  },
++
++  /** GET /api/tickets/{id} */
++  getTicket(id) {
++    return request(`/tickets/${id}`);
++  },
++
++  /** POST /api/tickets/{id}/decision */
++  decideTicket(id, decision, comment) {
++    return request(`/tickets/${id}/decision`, {
++      method: 'POST',
++      body: { decision, comment },
++    });
++  },
++
++  /** GET /api/tickets/{id}/audit（后端未实现时回退 mock） */
++  getTicketAudit(ticket) {
++    return request(`/tickets/${ticket.id}/audit`, {
++      mock: () => mockAuditForTicket(ticket),
++    });
++  },
++
++  /** GET /api/notifications（后端未实现时回退 mock） */
++  listNotifications() {
++    return request('/notifications', { mock: () => mockNotifications() });
++  },
++
++  /** POST /api/notifications/{id}/read（后端未实现时回退 mock） */
++  markNotificationRead(id) {
++    return request(`/notifications/${id}/read`, {
++      method: 'POST',
++      mock: () => markMockNotificationRead(id),
++    });
++  },
++};
+diff --git a/src/main/webapp/app/components/layout.js b/src/main/webapp/app/components/layout.js
+new file mode 100644
+index 0000000..41c2bc6
+--- /dev/null
++++ b/src/main/webapp/app/components/layout.js
+@@ -0,0 +1,147 @@
++/**
++ * 应用外壳：登录页独立布局，登录后为“顶栏 + 侧边导航 + 内容区”。
++ * 布局订阅全局状态，实时更新未读通知徽标。
++ */
++
++import { getState, subscribe } from '../state/store.js';
++import { logout } from '../state/session.js';
++import { ROLE_LABEL } from '../constants.js';
++import { escapeHtml, toast } from './ui.js';
++
++let unsubscribeStore = null;
++
++/**
++ * 挂载未登录布局（左侧品牌介绍 + 右侧登录表单）。
++ * @param {HTMLElement} root #app 容器
++ * @returns {HTMLElement} 视图容器
++ */
++export function mountAuthLayout(root) {
++  teardown();
++  root.innerHTML = `
++    <div class="auth-layout">
++      <aside class="auth-aside">
++        <div>
++          <p class="eyebrow">CST3492 · Assignment B</p>
++          <h1>SmartTicket</h1>
++          <p class="auth-lead">AI 辅助的智能工单与审批协同平台：员工提交工单，AI 给出分类与风险提示，管理员人工复核决策。</p>
++        </div>
++        <ul class="auth-points">
++          <li>同源 SPA，基于 Session Cookie 鉴权</li>
++          <li>AI 结果仅作辅助，需人工复核</li>
++          <li>审批动作写入审计时间线与站内通知</li>
++        </ul>
++      </aside>
++      <section class="auth-panel" id="view-root"></section>
++    </div>`;
++  return root.querySelector('#view-root');
++}
++
++/**
++ * 挂载登录后布局。
++ * @param {HTMLElement} root #app 容器
++ * @returns {HTMLElement} 视图容器
++ */
++export function mountShell(root) {
++  teardown();
++  const { user } = getState();
++
++  root.innerHTML = `
++    <div class="shell">
++      <header class="topbar">
++        <div class="brand">
++          <span class="brand-mark">ST</span>
++          <span class="brand-name">SmartTicket</span>
++        </div>
++        <div class="topbar-actions">
++          <a class="btn btn-ghost" href="/swagger-ui/" target="_blank" rel="noopener">API 文档</a>
++          <a class="notice-link" href="#/notifications" data-nav="/notifications">
++            通知
++            <span class="badge badge-danger" id="unread-badge" hidden>0</span>
++          </a>
++          <div class="user-chip">
++            <span class="avatar">${escapeHtml((user?.displayName || '?').slice(0, 1))}</span>
++            <span class="user-meta">
++              <strong>${escapeHtml(user?.displayName || '')}</strong>
++              <small>${escapeHtml(ROLE_LABEL[user?.role] || '')}</small>
++            </span>
++          </div>
++          <button class="btn btn-ghost" type="button" id="logout-btn">退出</button>
++        </div>
++      </header>
++      <aside class="sidebar" id="sidebar"></aside>
++      <main class="content" id="view-root"></main>
++    </div>`;
++
++  renderSidebar(user);
++  bindLogout();
++  updateUnreadBadge(getState().unreadCount);
++  unsubscribeStore = subscribe((state) => updateUnreadBadge(state.unreadCount));
++
++  return root.querySelector('#view-root');
++}
++
++/**
++ * 根据当前路径高亮侧边导航。
++ * @param {string} path 例如 /tickets/1
++ */
++export function markActiveNav(path) {
++  document.querySelectorAll('[data-nav]').forEach((link) => {
++    const target = link.getAttribute('data-nav');
++    const active = target === '/tickets'
++      ? (path === '/tickets' || path.startsWith('/tickets/'))
++      : path === target;
++    link.classList.toggle('is-active', active);
++  });
++}
++
++/** 解除布局订阅，避免重复挂载时回调叠加。 */
++export function teardown() {
++  if (unsubscribeStore) {
++    unsubscribeStore();
++    unsubscribeStore = null;
++  }
++}
++
++/** 按角色渲染侧边导航。 */
++function renderSidebar(user) {
++  const links = user?.role === 'ADMIN'
++    ? [['/admin', '待审批队列'], ['/tickets', '全部工单']]
++    : [['/employee', '员工工作台'], ['/tickets', '我的工单']];
++  links.push(['/notifications', '通知中心']);
++
++  const sidebar = document.getElementById('sidebar');
++  if (!sidebar) {
++    return;
++  }
++  sidebar.innerHTML = links
++    .map(([path, label]) => `<a class="nav-link" data-nav="${path}" href="#${path}">${label}</a>`)
++    .join('');
++}
++
++/** 绑定退出登录。 */
++function bindLogout() {
++  const button = document.getElementById('logout-btn');
++  if (!button) {
++    return;
++  }
++  button.addEventListener('click', async () => {
++    button.disabled = true;
++    await logout();
++    toast('已退出登录。', 'success');
++    window.location.hash = '#/login';
++  });
++}
++
++/** 更新顶栏未读徽标。 */
++function updateUnreadBadge(count) {
++  const badgeEl = document.getElementById('unread-badge');
++  if (!badgeEl) {
++    return;
++  }
++  if (count > 0) {
++    badgeEl.hidden = false;
++    badgeEl.textContent = String(count);
++  } else {
++    badgeEl.hidden = true;
++  }
++}
+diff --git a/src/main/webapp/app/components/ui.js b/src/main/webapp/app/components/ui.js
+new file mode 100644
+index 0000000..8428be7
+--- /dev/null
++++ b/src/main/webapp/app/components/ui.js
+@@ -0,0 +1,202 @@
++/**
++ * 通用 UI 工具：HTML 转义、时间格式化、徽标、加载/空/错误状态、Toast 与工单卡片。
++ */
++
++import {
++  AI_MODE_LABEL,
++  AI_MODE_TONE,
++  CATEGORY_LABEL,
++  PRIORITY_LABEL,
++  RISK_LABEL,
++  STATUS_LABEL,
++  STATUS_TONE,
++} from '../constants.js';
++
++/**
++ * 转义用户输入，所有插入 HTML 的动态文本都必须经过它。
++ * @param {*} value 任意值
++ * @returns {string} 安全字符串
++ */
++export function escapeHtml(value) {
++  if (value === null || value === undefined) {
++    return '';
++  }
++  return String(value).replace(/[&<>"']/g, (char) => ({
++    '&': '&amp;',
++    '<': '&lt;',
++    '>': '&gt;',
++    '"': '&quot;',
++    "'": '&#39;',
++  }[char]));
++}
++
++/**
++ * 将 ISO 时间格式化为本地可读时间。
++ * @param {string} value ISO 8601 字符串
++ * @returns {string} 格式化时间或占位符
++ */
++export function formatDateTime(value) {
++  if (!value) {
++    return '—';
++  }
++  const date = new Date(value);
++  if (Number.isNaN(date.getTime())) {
++    return '—';
++  }
++  return date.toLocaleString('zh-CN', {
++    year: 'numeric',
++    month: '2-digit',
++    day: '2-digit',
++    hour: '2-digit',
++    minute: '2-digit',
++  });
++}
++
++/** 渲染一个带色调的徽标。 */
++export function badge(label, tone = 'neutral') {
++  return `<span class="badge badge-${tone}">${escapeHtml(label)}</span>`;
++}
++
++/** 工单状态徽标。 */
++export function statusBadge(status) {
++  if (!status) {
++    return '';
++  }
++  return badge(STATUS_LABEL[status] || status, STATUS_TONE[status] || 'neutral');
++}
++
++/** AI 模式徽标（LLM / MOCK / FALLBACK）。 */
++export function aiModeBadge(mode) {
++  if (!mode) {
++    return '';
++  }
++  return badge(AI_MODE_LABEL[mode] || mode, AI_MODE_TONE[mode] || 'neutral');
++}
++
++/** 渲染加载状态。 */
++export function showLoading(container, text = '加载中…') {
++  container.innerHTML = `
++    <div class="state-block">
++      <span class="spinner"></span>
++      <p>${escapeHtml(text)}</p>
++    </div>`;
++}
++
++/** 渲染空状态。 */
++export function showEmpty(container, title, description = '') {
++  container.innerHTML = `
++    <div class="state-block">
++      <p class="state-title">${escapeHtml(title)}</p>
++      ${description ? `<p class="muted">${escapeHtml(description)}</p>` : ''}
++    </div>`;
++}
++
++/**
++ * 渲染错误状态，可选重试回调。
++ * @param {HTMLElement} container
++ * @param {Error} error
++ * @param {() => void} [onRetry]
++ */
++export function showError(container, error, onRetry) {
++  const message = error?.message || '发生未知错误，请稍后重试。';
++  container.innerHTML = `
++    <div class="state-block state-error">
++      <p class="state-title">操作失败</p>
++      <p class="muted">${escapeHtml(message)}</p>
++      <button class="btn btn-primary" type="button" data-retry>重试</button>
++    </div>`;
++
++  const retryButton = container.querySelector('[data-retry]');
++  if (retryButton) {
++    retryButton.addEventListener('click', () => {
++      if (typeof onRetry === 'function') {
++        onRetry();
++      } else {
++        window.location.reload();
++      }
++    });
++  }
++}
++
++/** 全局 Toast 容器（单例）。 */
++let toastStack = null;
++
++/**
++ * 弹出轻提示。
++ * @param {string} message 文案
++ * @param {'info'|'success'|'warn'|'error'} [tone] 色调
++ */
++export function toast(message, tone = 'info') {
++  if (!toastStack) {
++    toastStack = document.createElement('div');
++    toastStack.className = 'toast-stack';
++    document.body.appendChild(toastStack);
++  }
++
++  const item = document.createElement('div');
++  item.className = `toast toast-${tone}`;
++  item.textContent = message;
++  toastStack.appendChild(item);
++
++  window.setTimeout(() => {
++    item.classList.add('toast-out');
++    window.setTimeout(() => item.remove(), 220);
++  }, 3600);
++}
++
++/** 设置单个字段的错误提示。 */
++export function fieldError(form, name, message) {
++  const target = form.querySelector(`[data-error="${name}"]`);
++  if (!target) {
++    return;
++  }
++  target.textContent = message || '';
++  target.hidden = !message;
++}
++
++/** 清空表单内所有字段错误。 */
++export function clearFieldErrors(form) {
++  form.querySelectorAll('[data-error]').forEach((node) => {
++    node.hidden = true;
++    node.textContent = '';
++  });
++}
++
++/**
++ * 将后端 fieldErrors 映射到表单字段提示。
++ * @param {HTMLFormElement} form
++ * @param {Record<string, string>} fieldErrors
++ */
++export function applyFieldErrors(form, fieldErrors = {}) {
++  clearFieldErrors(form);
++  Object.entries(fieldErrors || {}).forEach(([name, message]) => {
++    fieldError(form, name, message);
++  });
++}
++
++/**
++ * 渲染工单摘要卡片（链接到详情页）。
++ * @param {object} ticket TicketSummary / TicketDetail
++ * @param {{showSubmitter?: boolean}} [options]
++ */
++export function ticketCard(ticket, { showSubmitter = true } = {}) {
++  const meta = [
++    statusBadge(ticket.status),
++    ticket.category ? badge(CATEGORY_LABEL[ticket.category] || ticket.category, 'neutral') : '',
++    ticket.priority ? badge(`优先级 ${PRIORITY_LABEL[ticket.priority] || ticket.priority}`, 'neutral') : '',
++    ticket.riskLevel ? badge(`风险 ${RISK_LABEL[ticket.riskLevel] || ticket.riskLevel}`, 'neutral') : '',
++    aiModeBadge(ticket.aiMode),
++  ].filter(Boolean).join('');
++
++  return `
++    <a class="ticket-card" href="#/tickets/${ticket.id}">
++      <div class="ticket-card-main">
++        <p class="ticket-title">${escapeHtml(ticket.title)}</p>
++        <div class="badge-row">${meta}</div>
++      </div>
++      <div class="ticket-card-side">
++        ${showSubmitter && ticket.submittedBy ? `<span class="muted small">${escapeHtml(ticket.submittedBy.displayName)}</span>` : ''}
++        <span class="muted small">${formatDateTime(ticket.createdAt)}</span>
++      </div>
++    </a>`;
++}
+diff --git a/src/main/webapp/app/constants.js b/src/main/webapp/app/constants.js
+new file mode 100644
+index 0000000..024199c
+--- /dev/null
++++ b/src/main/webapp/app/constants.js
+@@ -0,0 +1,77 @@
++/**
++ * 展示层常量：后端枚举值到中文标签的映射，以及按角色计算默认首页路径。
++ * 枚举以 src/main/webapp/openapi.yaml 为准，改动时同步契约。
++ */
++
++export const ROLE_LABEL = Object.freeze({
++  EMPLOYEE: '员工',
++  ADMIN: '管理员',
++});
++
++export const STATUS_LABEL = Object.freeze({
++  SUBMITTED: '已提交',
++  PENDING_APPROVAL: '待审批',
++  APPROVED: '已通过',
++  REJECTED: '已驳回',
++});
++
++export const STATUS_TONE = Object.freeze({
++  SUBMITTED: 'neutral',
++  PENDING_APPROVAL: 'warn',
++  APPROVED: 'success',
++  REJECTED: 'danger',
++});
++
++export const AI_MODE_LABEL = Object.freeze({
++  LLM: 'LLM 模型',
++  MOCK: 'Mock 模式',
++  FALLBACK: '规则降级',
++});
++
++export const AI_MODE_TONE = Object.freeze({
++  LLM: 'info',
++  MOCK: 'neutral',
++  FALLBACK: 'warn',
++});
++
++export const CATEGORY_LABEL = Object.freeze({
++  IT_SUPPORT: '技术支持',
++  HR: '人事',
++  FINANCE: '财务',
++  ADMINISTRATION: '行政',
++  OTHER: '其他',
++});
++
++export const PRIORITY_LABEL = Object.freeze({
++  LOW: '低',
++  MEDIUM: '中',
++  HIGH: '高',
++});
++
++export const RISK_LABEL = Object.freeze({
++  LOW: '低',
++  MEDIUM: '中',
++  HIGH: '高',
++});
++
++export const DECISION_LABEL = Object.freeze({
++  APPROVE: '通过',
++  REJECT: '驳回',
++});
++
++export const ACTION_LABEL = Object.freeze({
++  TICKET_SUBMITTED: '提交工单',
++  AI_ASSESSED: 'AI 评估完成',
++  AI_FALLBACK: 'AI 降级为规则评估',
++  APPROVED: '审批通过',
++  REJECTED: '审批驳回',
++});
++
++/**
++ * 按角色返回默认工作台路径（不含 # 前缀）。
++ * @param {string} role EMPLOYEE | ADMIN
++ * @returns {string} '/employee' 或 '/admin'
++ */
++export function homePath(role) {
++  return role === 'ADMIN' ? '/admin' : '/employee';
++}
+diff --git a/src/main/webapp/app/main.js b/src/main/webapp/app/main.js
+new file mode 100644
+index 0000000..4d7c376
+--- /dev/null
++++ b/src/main/webapp/app/main.js
+@@ -0,0 +1,34 @@
++/**
++ * SPA 启动入口：恢复会话 -> 初始化路由 -> 注册全局会话失效处理。
++ * 页面没有构建链，浏览器直接以 ES Modules 加载。
++ */
++
++import { restoreSession } from './state/session.js';
++import { setUser } from './state/store.js';
++import { initRouter, rerender } from './router/router.js';
++import { toast } from './components/ui.js';
++
++async function bootstrap() {
++  const root = document.getElementById('app');
++  root.classList.remove('app-loading');
++
++  // 尝试用已有 Session Cookie 恢复登录态；后端不可达时仍渲染登录页。
++  const online = await restoreSession();
++  initRouter(root);
++
++  if (!online) {
++    toast('无法连接后端服务，登录与工单功能暂不可用。', 'warn');
++  }
++
++  // 任意受保护接口返回 401：清理本地会话并回到登录页。
++  window.addEventListener('auth:expired', () => {
++    setUser(null);
++    toast('登录状态已失效，请重新登录。', 'warn');
++    if (!window.location.hash.startsWith('#/login')) {
++      window.history.replaceState(null, '', '#/login');
++    }
++    rerender();
++  });
++}
++
++bootstrap();
+diff --git a/src/main/webapp/app/mocks/data.js b/src/main/webapp/app/mocks/data.js
+new file mode 100644
+index 0000000..620a898
+--- /dev/null
++++ b/src/main/webapp/app/mocks/data.js
+@@ -0,0 +1,119 @@
++/**
++ * 审计与通知接口尚未由后端实现（属于 AI/质量工作包）。
++ * 这里提供与 openapi.yaml 契约一致的演示数据，仅在真实接口返回 404/501
++ * 或网络不可用时由 api/client.js 调用，调用处会在控制台打印 [mock] 日志。
++ */
++
++const BASE_TIME = Date.now();
++
++/** 生成相对当前时间的 ISO 时间字符串。 */
++function iso(offsetMs = 0) {
++  return new Date(BASE_TIME + offsetMs).toISOString();
++}
++
++/** 深拷贝，避免视图修改共享的 mock 状态。 */
++function clone(value) {
++  return JSON.parse(JSON.stringify(value));
++}
++
++const notifications = [
++  {
++    id: 1,
++    ticketId: 0,
++    message: '【演示数据】新工单《VPN 无法连接》等待审批。',
++    read: false,
++    createdAt: iso(-5 * 60 * 1000),
++  },
++  {
++    id: 2,
++    ticketId: 0,
++    message: '【演示数据】您的工单《差旅报销单提交》已通过审批。',
++    read: false,
++    createdAt: iso(-60 * 60 * 1000),
++  },
++  {
++    id: 3,
++    ticketId: 0,
++    message: '【演示数据】AI 评估服务不可用，已降级为规则模式。',
++    read: true,
++    createdAt: iso(-26 * 60 * 60 * 1000),
++  },
++];
++
++/**
++ * 返回通知列表（按创建时间倒序），与 GET /api/notifications 的结构一致。
++ */
++export function mockNotifications() {
++  return clone(notifications).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
++}
++
++/**
++ * 模拟标记通知已读，对应 POST /api/notifications/{id}/read。
++ * @param {number|string} id 通知 ID
++ * @returns {null} 契约返回 204，无响应体
++ */
++export function markMockNotificationRead(id) {
++  const target = notifications.find((item) => item.id === Number(id));
++  if (target) {
++    target.read = true;
++  }
++  return null;
++}
++
++/**
++ * 根据真实工单详情推导审计时间线，对应 GET /api/tickets/{id}/audit。
++ * 使用已获取的工单数据合成事件，保证演示时时间线内容与工单状态一致。
++ * @param {object} ticket TicketDetail
++ * @returns {Array<object>} AuditLogEntry 列表（时间正序）
++ */
++export function mockAuditForTicket(ticket) {
++  if (!ticket) {
++    return [];
++  }
++
++  const submitter = ticket.submittedBy || {
++    id: 0,
++    username: 'employee',
++    displayName: '提交人',
++    role: 'EMPLOYEE',
++  };
++
++  const entries = [
++    {
++      id: 1,
++      ticketId: ticket.id,
++      action: 'TICKET_SUBMITTED',
++      actor: submitter,
++      detail: `提交工单《${ticket.title}》。`,
++      createdAt: ticket.createdAt,
++    },
++    {
++      id: 2,
++      ticketId: ticket.id,
++      action: ticket.aiMode === 'FALLBACK' ? 'AI_FALLBACK' : 'AI_ASSESSED',
++      actor: submitter,
++      detail:
++        ticket.aiMode === 'FALLBACK'
++          ? 'AI 评估不可用，已使用规则降级结果，工单继续进入审批队列。'
++          : 'AI 已生成分类、优先级、风险等级、摘要与处理建议。',
++      createdAt: ticket.updatedAt || ticket.createdAt,
++    },
++  ];
++
++  if (ticket.approval) {
++    entries.push({
++      id: 3,
++      ticketId: ticket.id,
++      action: ticket.approval.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
++      actor: ticket.approval.reviewer,
++      detail: ticket.approval.comment
++        ? `审批意见：${ticket.approval.comment}`
++        : ticket.approval.decision === 'APPROVE'
++          ? '管理员通过审批。'
++          : '管理员驳回工单。',
++      createdAt: ticket.approval.createdAt,
++    });
++  }
++
++  return entries;
++}
+diff --git a/src/main/webapp/app/router/router.js b/src/main/webapp/app/router/router.js
+new file mode 100644
+index 0000000..cfeaa35
+--- /dev/null
++++ b/src/main/webapp/app/router/router.js
+@@ -0,0 +1,172 @@
++/**
++ * 轻量 hash 路由。
++ * 使用 hash 而非 history，避免 WildFly 静态资源需要额外配置服务端 fallback；
++ * 刷新任何 #/xxx 都会回到 index.html 并由前端重新渲染。
++ */
++
++import { getState } from '../state/store.js';
++import { homePath } from '../constants.js';
++import {
++  markActiveNav,
++  mountAuthLayout,
++  mountShell,
++  teardown,
++} from '../components/layout.js';
++import { showError, toast } from '../components/ui.js';
++import LoginView from '../views/login.js';
++import EmployeeView from '../views/employee.js';
++import TicketsView from '../views/tickets.js';
++import TicketDetailView from '../views/ticket-detail.js';
++import AdminView from '../views/admin.js';
++import NotificationsView from '../views/notifications.js';
++
++const routes = [
++  { path: '/employee', title: '员工工作台', roles: ['EMPLOYEE'], view: EmployeeView },
++  { path: '/tickets', title: '工单列表', roles: ['EMPLOYEE', 'ADMIN'], view: TicketsView },
++  { path: '/tickets/:id', title: '工单详情', roles: ['EMPLOYEE', 'ADMIN'], view: TicketDetailView },
++  { path: '/admin', title: '待审批队列', roles: ['ADMIN'], view: AdminView },
++  { path: '/notifications', title: '通知中心', roles: ['EMPLOYEE', 'ADMIN'], view: NotificationsView },
++];
++
++let appRoot = null;
++let shellReady = false;
++
++/**
++ * 初始化路由并渲染当前地址。
++ * @param {HTMLElement} root #app 容器
++ */
++export function initRouter(root) {
++  appRoot = root;
++  window.addEventListener('hashchange', renderCurrent);
++  renderCurrent();
++}
++
++/** 主动重新渲染当前地址（会话失效等场景使用）。 */
++export function rerender() {
++  renderCurrent();
++}
++
++/** 读取当前 hash 路径，例如 '#/tickets/1' -> '/tickets/1'。 */
++export function currentPath() {
++  const raw = window.location.hash.replace(/^#/, '');
++  return raw || '/';
++}
++
++/** 修改地址：replace=true 时使用 replaceState，避免污染浏览器历史。 */
++function navigate(path, replace = false) {
++  if (replace) {
++    window.history.replaceState(null, '', `#${path}`);
++  } else {
++    window.location.hash = `#${path}`;
++  }
++}
++
++/** 渲染当前地址对应的页面。 */
++function renderCurrent() {
++  if (!appRoot) {
++    return;
++  }
++
++  const path = currentPath();
++  const user = getState().user;
++
++  // 根路径/空 hash：按登录状态分流。
++  if (path === '/') {
++    navigate(user ? homePath(user.role) : '/login', true);
++    renderCurrent();
++    return;
++  }
++
++  // 登录页：已登录用户直接回到自己的工作台。
++  if (path === '/login') {
++    if (user) {
++      navigate(homePath(user.role), true);
++      renderCurrent();
++      return;
++    }
++    shellReady = false;
++    const viewRoot = mountAuthLayout(appRoot);
++    document.title = '登录 · SmartTicket';
++    runView(LoginView, viewRoot, {});
++    return;
++  }
++
++  // 未登录访问受保护页面：跳转登录页。
++  if (!user) {
++    navigate('/login', true);
++    renderCurrent();
++    return;
++  }
++
++  const matched = matchRoute(path);
++  if (!matched) {
++    navigate(homePath(user.role), true);
++    renderCurrent();
++    return;
++  }
++
++  const { route, params } = matched;
++  if (route.roles && !route.roles.includes(user.role)) {
++    toast('当前角色无权访问该页面。', 'warn');
++    navigate(homePath(user.role), true);
++    renderCurrent();
++    return;
++  }
++
++  const viewRoot = ensureShell();
++  document.title = `${route.title} · SmartTicket`;
++  markActiveNav(path);
++  window.scrollTo({ top: 0 });
++  runView(route.view, viewRoot, { params });
++}
++
++/** 确保应用外壳已挂载，返回视图容器。 */
++function ensureShell() {
++  if (!shellReady) {
++    teardown();
++    mountShell(appRoot);
++    shellReady = true;
++  }
++  const viewRoot = document.getElementById('view-root');
++  return viewRoot;
++}
++
++/** 执行视图渲染，捕获异步异常并展示错误状态。 */
++function runView(view, container, context) {
++  container.innerHTML = '';
++  Promise.resolve()
++    .then(() => view.render(container, context))
++    .catch((error) => {
++      console.error('视图渲染失败', error);
++      showError(container, error);
++    });
++}
++
++/** 按模式匹配路由，支持 /tickets/:id 形式的动态段。 */
++function matchRoute(path) {
++  for (const route of routes) {
++    const params = matchPattern(route.path, path);
++    if (params) {
++      return { route, params };
++    }
++  }
++  return null;
++}
++
++function matchPattern(pattern, path) {
++  const patternParts = pattern.split('/').filter(Boolean);
++  const pathParts = path.split('/').filter(Boolean);
++  if (patternParts.length !== pathParts.length) {
++    return null;
++  }
++  const params = {};
++  for (let index = 0; index < patternParts.length; index += 1) {
++    const part = patternParts[index];
++    if (part.startsWith(':')) {
++      params[part.slice(1)] = decodeURIComponent(pathParts[index]);
++    } else if (part !== pathParts[index]) {
++      return null;
++    }
++  }
++  return params;
++}
+diff --git a/src/main/webapp/app/state/session.js b/src/main/webapp/app/state/session.js
+new file mode 100644
+index 0000000..1ebac61
+--- /dev/null
++++ b/src/main/webapp/app/state/session.js
+@@ -0,0 +1,54 @@
++/**
++ * 会话生命周期：恢复登录态、登录、登出与通知刷新。
++ * 所有鉴权都依赖同源 Session Cookie，前端不保存 token。
++ */
++
++import { api } from '../api/endpoints.js';
++import { setNotifications, setUser } from './store.js';
++
++/**
++ * 启动时恢复会话。
++ * @returns {Promise<boolean>} 后端是否可达（false 表示网络不可用，401 也算可达）
++ */
++export async function restoreSession() {
++  try {
++    setUser(await api.me());
++    return true;
++  } catch (error) {
++    setUser(null);
++    return error?.status !== 0;
++  }
++}
++
++/**
++ * 登录并加载通知。
++ * @param {string} username
++ * @param {string} password
++ * @returns {Promise<object>} 当前用户 UserView
++ */
++export async function login(username, password) {
++  const user = await api.login(username, password);
++  setUser(user);
++  await refreshNotifications();
++  return user;
++}
++
++/** 登出：清除服务端会话与本地状态。 */
++export async function logout() {
++  try {
++    await api.logout();
++  } catch {
++    // 会话可能已经失效，忽略登出失败，避免阻断用户操作。
++  }
++  setUser(null);
++  setNotifications([]);
++}
++
++/** 刷新当前用户通知（后端未实现时自动使用 mock 数据）。 */
++export async function refreshNotifications() {
++  try {
++    setNotifications(await api.listNotifications());
++  } catch {
++    setNotifications([]);
++  }
++}
+diff --git a/src/main/webapp/app/state/store.js b/src/main/webapp/app/state/store.js
+new file mode 100644
+index 0000000..63c2ae0
+--- /dev/null
++++ b/src/main/webapp/app/state/store.js
+@@ -0,0 +1,58 @@
++/**
++ * 极简全局状态：当前登录用户、通知列表与未读数量。
++ * 视图和布局通过 subscribe 订阅变化，避免手动同步 DOM。
++ */
++
++const state = {
++  user: null,
++  notifications: [],
++  unreadCount: 0,
++  backendOnline: null,
++};
++
++const listeners = new Set();
++
++/** 读取当前状态快照（只读使用，不要直接修改字段）。 */
++export function getState() {
++  return state;
++}
++
++/**
++ * 订阅状态变化。
++ * @param {(state: object) => void} listener 变化回调
++ * @returns {() => void} 取消订阅函数
++ */
++export function subscribe(listener) {
++  listeners.add(listener);
++  return () => listeners.delete(listener);
++}
++
++/** 通知所有订阅者；单个回调异常不影响其他订阅者。 */
++function emit() {
++  listeners.forEach((listener) => {
++    try {
++      listener(state);
++    } catch (error) {
++      console.error('状态订阅回调执行失败', error);
++    }
++  });
++}
++
++/** 设置当前登录用户（登出时传 null）。 */
++export function setUser(user) {
++  state.user = user;
++  emit();
++}
++
++/** 设置通知列表，并同步计算未读数量。 */
++export function setNotifications(list) {
++  state.notifications = Array.isArray(list) ? list : [];
++  state.unreadCount = state.notifications.filter((item) => !item.read).length;
++  emit();
++}
++
++/** 记录后端可用性，用于提示离线/演示状态。 */
++export function setBackendOnline(value) {
++  state.backendOnline = value;
++  emit();
++}
+diff --git a/src/main/webapp/app/styles/app.css b/src/main/webapp/app/styles/app.css
+new file mode 100644
+index 0000000..2897669
+--- /dev/null
++++ b/src/main/webapp/app/styles/app.css
+@@ -0,0 +1,954 @@
++/* SmartTicket SPA 样式：无构建链，原生 CSS。 */
++
++:root {
++  --bg: #f4f6fb;
++  --surface: #ffffff;
++  --surface-alt: #f8fafc;
++  --border: #e2e8f0;
++  --text: #16202c;
++  --muted: #64748b;
++  --primary: #2563eb;
++  --primary-strong: #1d4ed8;
++  --primary-soft: #e8efff;
++  --success: #16a34a;
++  --success-soft: #e7f7ed;
++  --warn: #b45309;
++  --warn-soft: #fdf3e2;
++  --danger: #dc2626;
++  --danger-soft: #fdeceb;
++  --info-soft: #e6f2fd;
++  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px -12px rgba(15, 23, 42, 0.18);
++  --radius: 12px;
++  --radius-sm: 8px;
++}
++
++* {
++  box-sizing: border-box;
++}
++
++html,
++body {
++  margin: 0;
++  padding: 0;
++}
++
++body {
++  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
++  background: var(--bg);
++  color: var(--text);
++  font-size: 15px;
++  line-height: 1.6;
++}
++
++a {
++  color: var(--primary);
++  text-decoration: none;
++}
++
++a:hover {
++  text-decoration: underline;
++}
++
++button {
++  font: inherit;
++  cursor: pointer;
++}
++
++input,
++textarea,
++select {
++  font: inherit;
++  color: inherit;
++}
++
++h1,
++h2,
++h3 {
++  line-height: 1.3;
++}
++
++.muted {
++  color: var(--muted);
++}
++
++.small {
++  font-size: 13px;
++}
++
++.pre-wrap {
++  white-space: pre-wrap;
++  overflow-wrap: anywhere;
++}
++
++/* ---------- 启动占位 ---------- */
++
++.app-loading {
++  min-height: 100vh;
++}
++
++.boot-splash {
++  display: grid;
++  place-items: center;
++  align-content: center;
++  gap: 14px;
++  min-height: 100vh;
++  color: var(--muted);
++}
++
++/* ---------- 加载动画 ---------- */
++
++.spinner {
++  display: inline-block;
++  width: 26px;
++  height: 26px;
++  border: 3px solid var(--border);
++  border-top-color: var(--primary);
++  border-radius: 50%;
++  animation: spin 0.8s linear infinite;
++}
++
++@keyframes spin {
++  to {
++    transform: rotate(360deg);
++  }
++}
++
++/* ---------- 通用按钮 ---------- */
++
++.btn {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 6px;
++  padding: 9px 16px;
++  border: 1px solid transparent;
++  border-radius: var(--radius-sm);
++  background: transparent;
++  color: var(--text);
++  font-weight: 500;
++  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
++}
++
++.btn:disabled {
++  opacity: 0.55;
++  cursor: not-allowed;
++}
++
++.btn-primary {
++  background: var(--primary);
++  color: #fff;
++}
++
++.btn-primary:hover:not(:disabled) {
++  background: var(--primary-strong);
++}
++
++.btn-success {
++  background: var(--success);
++  color: #fff;
++}
++
++.btn-success:hover:not(:disabled) {
++  background: #128a3f;
++}
++
++.btn-danger {
++  background: var(--danger);
++  color: #fff;
++}
++
++.btn-danger:hover:not(:disabled) {
++  background: #b91c1c;
++}
++
++.btn-ghost {
++  border-color: var(--border);
++  background: var(--surface);
++  color: var(--text);
++}
++
++.btn-ghost:hover:not(:disabled) {
++  background: var(--surface-alt);
++}
++
++.btn-block {
++  width: 100%;
++}
++
++/* ---------- 徽标 ---------- */
++
++.badge {
++  display: inline-flex;
++  align-items: center;
++  padding: 2px 9px;
++  border-radius: 999px;
++  font-size: 12px;
++  font-weight: 500;
++  line-height: 1.7;
++  white-space: nowrap;
++}
++
++.badge-neutral {
++  background: var(--surface-alt);
++  color: var(--muted);
++  border: 1px solid var(--border);
++}
++
++.badge-info {
++  background: var(--info-soft);
++  color: #1d4ed8;
++}
++
++.badge-success {
++  background: var(--success-soft);
++  color: #15803d;
++}
++
++.badge-warn {
++  background: var(--warn-soft);
++  color: var(--warn);
++}
++
++.badge-danger {
++  background: var(--danger-soft);
++  color: var(--danger);
++}
++
++.badge-row {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 6px;
++}
++
++/* ---------- 登录页 ---------- */
++
++.auth-layout {
++  display: grid;
++  grid-template-columns: 1.05fr 0.95fr;
++  min-height: 100vh;
++}
++
++.auth-aside {
++  display: flex;
++  flex-direction: column;
++  justify-content: space-between;
++  padding: 56px;
++  background: linear-gradient(150deg, #1e3a8a, #2563eb 62%, #3b82f6);
++  color: #fff;
++}
++
++.auth-aside .eyebrow {
++  margin: 0 0 18px;
++  font-size: 13px;
++  letter-spacing: 0.06em;
++  opacity: 0.8;
++}
++
++.auth-aside h1 {
++  margin: 0 0 16px;
++  font-size: 40px;
++}
++
++.auth-lead {
++  max-width: 34ch;
++  margin: 0;
++  font-size: 16px;
++  opacity: 0.92;
++}
++
++.auth-points {
++  margin: 40px 0 0;
++  padding: 0;
++  list-style: none;
++  display: grid;
++  gap: 10px;
++  font-size: 14px;
++  opacity: 0.9;
++}
++
++.auth-points li::before {
++  content: "·";
++  margin-right: 10px;
++  font-weight: 700;
++}
++
++.auth-panel {
++  display: grid;
++  place-items: center;
++  padding: 48px 24px;
++  background: var(--surface);
++}
++
++.auth-card {
++  width: 100%;
++  max-width: 360px;
++}
++
++.auth-card .eyebrow {
++  margin: 0 0 8px;
++  color: var(--muted);
++  font-size: 13px;
++  letter-spacing: 0.05em;
++}
++
++.auth-card h1 {
++  margin: 0 0 6px;
++  font-size: 26px;
++}
++
++.auth-card > .muted {
++  margin: 0 0 24px;
++}
++
++/* ---------- 表单 ---------- */
++
++.form {
++  display: grid;
++  gap: 14px;
++}
++
++.field {
++  display: block;
++}
++
++.field > span {
++  display: block;
++  margin-bottom: 6px;
++  color: var(--muted);
++  font-size: 13px;
++}
++
++.field input,
++.field textarea,
++.field select {
++  width: 100%;
++  padding: 10px 12px;
++  border: 1px solid var(--border);
++  border-radius: var(--radius-sm);
++  background: #fff;
++  outline: none;
++  transition: border-color 0.15s ease, box-shadow 0.15s ease;
++}
++
++.field input:focus,
++.field textarea:focus,
++.field select:focus {
++  border-color: var(--primary);
++  box-shadow: 0 0 0 3px var(--primary-soft);
++}
++
++.field textarea {
++  resize: vertical;
++  min-height: 120px;
++}
++
++.form-actions {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++}
++
++.field-error,
++.form-error {
++  margin: 0;
++  color: var(--danger);
++  font-size: 13px;
++}
++
++.form-error {
++  padding: 8px 12px;
++  border-radius: var(--radius-sm);
++  background: var(--danger-soft);
++}
++
++.demo-accounts {
++  margin-top: 26px;
++  padding-top: 18px;
++  border-top: 1px dashed var(--border);
++}
++
++.demo-accounts p {
++  margin: 0 0 10px;
++}
++
++.chip-row {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++}
++
++.chip {
++  padding: 6px 12px;
++  border: 1px solid var(--border);
++  border-radius: 999px;
++  background: var(--surface);
++  color: var(--text);
++  font-size: 13px;
++}
++
++.chip:hover {
++  border-color: var(--primary);
++  color: var(--primary-strong);
++}
++
++/* ---------- 应用布局 ---------- */
++
++.shell {
++  display: grid;
++  grid-template-columns: 232px minmax(0, 1fr);
++  grid-template-rows: 64px minmax(0, 1fr);
++  min-height: 100vh;
++}
++
++.topbar {
++  position: sticky;
++  top: 0;
++  z-index: 20;
++  grid-column: 1 / -1;
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  padding: 0 24px;
++  border-bottom: 1px solid var(--border);
++  background: rgba(255, 255, 255, 0.92);
++  backdrop-filter: blur(8px);
++}
++
++.brand {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  font-weight: 700;
++  font-size: 17px;
++}
++
++.brand-mark {
++  display: grid;
++  place-items: center;
++  width: 32px;
++  height: 32px;
++  border-radius: 9px;
++  background: var(--primary);
++  color: #fff;
++  font-size: 13px;
++  letter-spacing: 0.04em;
++}
++
++.topbar-actions {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++}
++
++.notice-link {
++  position: relative;
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  padding: 7px 12px;
++  border: 1px solid var(--border);
++  border-radius: var(--radius-sm);
++  color: var(--text);
++  font-size: 14px;
++}
++
++.notice-link:hover {
++  text-decoration: none;
++  background: var(--surface-alt);
++}
++
++.user-chip {
++  display: flex;
++  align-items: center;
++  gap: 9px;
++  padding-left: 4px;
++}
++
++.avatar {
++  display: grid;
++  place-items: center;
++  width: 34px;
++  height: 34px;
++  border-radius: 50%;
++  background: var(--primary-soft);
++  color: var(--primary-strong);
++  font-weight: 600;
++}
++
++.user-meta {
++  display: grid;
++  line-height: 1.25;
++}
++
++.user-meta strong {
++  font-size: 14px;
++}
++
++.user-meta small {
++  color: var(--muted);
++  font-size: 12px;
++}
++
++.sidebar {
++  padding: 20px 12px;
++  border-right: 1px solid var(--border);
++  background: var(--surface);
++}
++
++.nav-link {
++  display: block;
++  padding: 10px 14px;
++  margin-bottom: 4px;
++  border-radius: var(--radius-sm);
++  color: var(--muted);
++  font-size: 14px;
++  font-weight: 500;
++}
++
++.nav-link:hover {
++  background: var(--surface-alt);
++  color: var(--text);
++  text-decoration: none;
++}
++
++.nav-link.is-active {
++  background: var(--primary-soft);
++  color: var(--primary-strong);
++  font-weight: 600;
++}
++
++.content {
++  width: 100%;
++  max-width: 1080px;
++  padding: 28px 32px 64px;
++}
++
++/* ---------- 页面头 / 卡片 ---------- */
++
++.page-head {
++  display: flex;
++  align-items: flex-start;
++  justify-content: space-between;
++  gap: 16px;
++  margin-bottom: 22px;
++}
++
++.page-head h1 {
++  margin: 0 0 4px;
++  font-size: 24px;
++}
++
++.page-head p {
++  margin: 0;
++  max-width: 68ch;
++}
++
++.card {
++  margin-bottom: 18px;
++  padding: 20px 22px;
++  border: 1px solid var(--border);
++  border-radius: var(--radius);
++  background: var(--surface);
++  box-shadow: var(--shadow);
++}
++
++.card h2 {
++  margin: 0 0 12px;
++  font-size: 16px;
++}
++
++.card-head {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  margin-bottom: 12px;
++}
++
++.card-head h2 {
++  margin: 0;
++}
++
++.back-link {
++  display: inline-block;
++  margin-bottom: 14px;
++  font-size: 14px;
++}
++
++/* ---------- 工单卡片 / 列表 ---------- */
++
++.ticket-list {
++  display: grid;
++  gap: 10px;
++}
++
++.ticket-card {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  padding: 14px 18px;
++  border: 1px solid var(--border);
++  border-radius: var(--radius);
++  background: var(--surface);
++  color: var(--text);
++  transition: border-color 0.15s ease, box-shadow 0.15s ease;
++}
++
++.ticket-card:hover {
++  border-color: var(--primary);
++  box-shadow: var(--shadow);
++  text-decoration: none;
++}
++
++.ticket-card-main {
++  min-width: 0;
++}
++
++.ticket-title {
++  margin: 0 0 6px;
++  font-weight: 600;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.ticket-card-side {
++  display: grid;
++  justify-items: end;
++  gap: 2px;
++  flex-shrink: 0;
++}
++
++/* ---------- 筛选 ---------- */
++
++.filter-row {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-bottom: 16px;
++}
++
++.filter-chip {
++  padding: 7px 14px;
++  border: 1px solid var(--border);
++  border-radius: 999px;
++  background: var(--surface);
++  color: var(--muted);
++  font-size: 13px;
++}
++
++.filter-chip:hover {
++  border-color: var(--primary);
++  color: var(--primary-strong);
++}
++
++.filter-chip.is-active {
++  background: var(--primary);
++  border-color: var(--primary);
++  color: #fff;
++}
++
++/* ---------- AI 面板 ---------- */
++
++.ai-grid {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
++  gap: 10px;
++  margin-bottom: 16px;
++}
++
++.ai-item {
++  padding: 12px 14px;
++  border-radius: var(--radius-sm);
++  background: var(--surface-alt);
++  border: 1px solid var(--border);
++}
++
++.ai-item span {
++  display: block;
++  margin-bottom: 2px;
++  color: var(--muted);
++  font-size: 12px;
++}
++
++.ai-item strong {
++  font-size: 15px;
++}
++
++.ai-block {
++  margin-top: 14px;
++}
++
++.ai-block > span {
++  display: block;
++  margin-bottom: 4px;
++  color: var(--muted);
++  font-size: 12px;
++}
++
++.ai-block p {
++  margin: 0;
++}
++
++/* ---------- 提示条 ---------- */
++
++.notice {
++  margin: 0 0 14px;
++  padding: 10px 14px;
++  border-radius: var(--radius-sm);
++  background: var(--info-soft);
++  color: #1e3a8a;
++  font-size: 13px;
++}
++
++.notice-warn {
++  background: var(--warn-soft);
++  color: #92400e;
++}
++
++.notice-mock {
++  border: 1px dashed var(--warn);
++  background: var(--warn-soft);
++  color: #92400e;
++}
++
++/* ---------- 状态块 ---------- */
++
++.state-block {
++  padding: 40px 24px;
++  border: 1px dashed var(--border);
++  border-radius: var(--radius);
++  background: var(--surface-alt);
++  color: var(--muted);
++  text-align: center;
++}
++
++.state-block p {
++  margin: 0;
++}
++
++.state-block .spinner {
++  margin-bottom: 12px;
++}
++
++.state-title {
++  margin-bottom: 6px;
++  color: var(--text);
++  font-size: 15px;
++  font-weight: 600;
++}
++
++.state-error {
++  border-color: var(--danger);
++  background: var(--danger-soft);
++}
++
++.state-error .state-title {
++  color: var(--danger);
++}
++
++.state-error .btn {
++  margin-top: 14px;
++}
++
++/* ---------- 审计时间线 ---------- */
++
++.timeline {
++  margin: 0;
++  padding: 0;
++  list-style: none;
++}
++
++.timeline-item {
++  position: relative;
++  padding: 0 0 18px 26px;
++}
++
++.timeline-item:last-child {
++  padding-bottom: 0;
++}
++
++.timeline-item::before {
++  content: "";
++  position: absolute;
++  top: 8px;
++  left: 3px;
++  width: 9px;
++  height: 9px;
++  border-radius: 50%;
++  background: var(--primary);
++}
++
++.timeline-item:not(:last-child)::after {
++  content: "";
++  position: absolute;
++  top: 21px;
++  bottom: 0;
++  left: 7px;
++  width: 2px;
++  background: var(--border);
++}
++
++.timeline-title {
++  margin: 0;
++  font-weight: 600;
++}
++
++.timeline-body .muted {
++  margin: 2px 0 0;
++}
++
++.timeline-detail {
++  margin: 4px 0 0;
++  color: var(--muted);
++  font-size: 14px;
++}
++
++/* ---------- 通知 ---------- */
++
++.notice-list {
++  margin: 0;
++  padding: 0;
++  list-style: none;
++}
++
++.notice-item {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 16px;
++  padding: 14px 4px;
++  border-bottom: 1px solid var(--border);
++}
++
++.notice-item:last-child {
++  border-bottom: none;
++}
++
++.notice-item.is-unread .notice-message {
++  font-weight: 600;
++}
++
++.notice-message {
++  margin: 0 0 2px;
++}
++
++/* ---------- Toast ---------- */
++
++.toast-stack {
++  position: fixed;
++  top: 20px;
++  right: 20px;
++  z-index: 1000;
++  display: grid;
++  gap: 10px;
++  max-width: min(360px, calc(100vw - 40px));
++}
++
++.toast {
++  padding: 12px 16px;
++  border-radius: 10px;
++  background: #1e293b;
++  color: #fff;
++  font-size: 14px;
++  box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.5);
++  animation: toast-in 0.18s ease-out;
++}
++
++.toast-info {
++  background: #1e293b;
++}
++
++.toast-success {
++  background: #15803d;
++}
++
++.toast-warn {
++  background: #b45309;
++}
++
++.toast-error {
++  background: #b91c1c;
++}
++
++.toast-out {
++  opacity: 0;
++  transform: translateX(12px);
++  transition: opacity 0.2s ease, transform 0.2s ease;
++}
++
++@keyframes toast-in {
++  from {
++    opacity: 0;
++    transform: translateY(-6px);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0);
++  }
++}
++
++/* ---------- 响应式 ---------- */
++
++@media (max-width: 900px) {
++  .shell {
++    grid-template-columns: 1fr;
++    grid-template-rows: auto auto minmax(0, 1fr);
++  }
++
++  .sidebar {
++    display: flex;
++    gap: 6px;
++    overflow-x: auto;
++    padding: 8px 12px;
++    border-right: none;
++    border-bottom: 1px solid var(--border);
++  }
++
++  .nav-link {
++    margin-bottom: 0;
++    white-space: nowrap;
++  }
++
++  .content {
++    padding: 20px 16px 48px;
++  }
++
++  .topbar {
++    padding: 0 16px;
++  }
++
++  .brand-name,
++  .user-meta {
++    display: none;
++  }
++
++  .ticket-card {
++    flex-direction: column;
++    align-items: flex-start;
++  }
++
++  .ticket-card-side {
++    justify-items: start;
++  }
++}
++
++@media (max-width: 860px) {
++  .auth-layout {
++    grid-template-columns: 1fr;
++  }
++
++  .auth-aside {
++    display: none;
++  }
++}
++
++@media (max-width: 520px) {
++  .page-head {
++    flex-direction: column;
++  }
++}
+diff --git a/src/main/webapp/app/views/admin.js b/src/main/webapp/app/views/admin.js
+new file mode 100644
+index 0000000..e2a3ddb
+--- /dev/null
++++ b/src/main/webapp/app/views/admin.js
+@@ -0,0 +1,45 @@
++/**
++ * 管理员待审批队列：只展示 PENDING_APPROVAL 工单，点击进入详情完成审批。
++ */
++
++import { api } from '../api/endpoints.js';
++import {
++  showEmpty,
++  showError,
++  showLoading,
++  ticketCard,
++} from '../components/ui.js';
++
++export default {
++  /**
++   * @param {HTMLElement} root 视图容器
++   */
++  async render(root) {
++    root.innerHTML = `
++      <div class="page-head">
++        <div>
++          <h1>待审批队列</h1>
++          <p class="muted">仅待审批（PENDING_APPROVAL）状态可处理；审批决定会写入审计时间线并通知提交人。</p>
++        </div>
++      </div>
++      <div id="queue"></div>`;
++
++    const container = root.querySelector('#queue');
++    showLoading(container, '正在加载待审批工单…');
++
++    try {
++      const tickets = await api.listTickets('PENDING_APPROVAL');
++      if (!tickets.length) {
++        showEmpty(container, '暂无待审批工单', '员工提交工单后会自动出现在这里。');
++        return;
++      }
++      container.innerHTML = `
++        <p class="muted small">共 ${tickets.length} 张待审批工单</p>
++        <div class="ticket-list">
++          ${tickets.map((ticket) => ticketCard(ticket)).join('')}
++        </div>`;
++    } catch (error) {
++      showError(container, error, () => this.render(root));
++    }
++  },
++};
+diff --git a/src/main/webapp/app/views/employee.js b/src/main/webapp/app/views/employee.js
+new file mode 100644
+index 0000000..ef94ee3
+--- /dev/null
++++ b/src/main/webapp/app/views/employee.js
+@@ -0,0 +1,140 @@
++/**
++ * 员工工作台：提交工单 + 最近工单列表。
++ * 提交成功后跳转详情页；AI 降级时给出明确提示。
++ */
++
++import { api } from '../api/endpoints.js';
++import {
++  applyFieldErrors,
++  clearFieldErrors,
++  fieldError,
++  showEmpty,
++  showError,
++  showLoading,
++  ticketCard,
++  toast,
++} from '../components/ui.js';
++
++export default {
++  /**
++   * @param {HTMLElement} root 视图容器
++   */
++  async render(root) {
++    root.innerHTML = `
++      <div class="page-head">
++        <div>
++          <h1>员工工作台</h1>
++          <p class="muted">提交工单后，系统会生成 AI 分类、摘要与风险提示，并进入管理员审批队列。</p>
++        </div>
++      </div>
++
++      <section class="card">
++        <h2>提交新工单</h2>
++        <form id="ticket-form" class="form" novalidate>
++          <label class="field">
++            <span>标题</span>
++            <input name="title" maxlength="120" required placeholder="一句话说明你的需求，例如：VPN 无法连接">
++          </label>
++          <p class="field-error" data-error="title" hidden></p>
++
++          <label class="field">
++            <span>描述</span>
++            <textarea name="description" rows="5" maxlength="4000" required placeholder="补充背景、影响范围与期望结果"></textarea>
++          </label>
++          <p class="field-error" data-error="description" hidden></p>
++
++          <div class="form-actions">
++            <span class="muted small" id="char-hint">0 / 4000</span>
++            <button class="btn btn-primary" type="submit">提交工单</button>
++          </div>
++        </form>
++      </section>
++
++      <section class="card">
++        <div class="card-head">
++          <h2>我的工单</h2>
++          <a class="small" href="#/tickets">查看全部</a>
++        </div>
++        <div id="recent-tickets"></div>
++      </section>`;
++
++    const form = root.querySelector('#ticket-form');
++    const description = form.description;
++    const charHint = root.querySelector('#char-hint');
++
++    description.addEventListener('input', () => {
++      charHint.textContent = `${description.value.length} / 4000`;
++    });
++
++    form.addEventListener('submit', async (event) => {
++      event.preventDefault();
++      clearFieldErrors(form);
++
++      const title = form.title.value.trim();
++      const text = form.description.value.trim();
++
++      if (!title) {
++        fieldError(form, 'title', '标题不能为空。');
++        return;
++      }
++      if (title.length > 120) {
++        fieldError(form, 'title', '标题不能超过 120 个字符。');
++        return;
++      }
++      if (!text) {
++        fieldError(form, 'description', '描述不能为空。');
++        return;
++      }
++      if (text.length > 4000) {
++        fieldError(form, 'description', '描述不能超过 4000 个字符。');
++        return;
++      }
++
++      const submitButton = form.querySelector('button[type="submit"]');
++      submitButton.disabled = true;
++      submitButton.textContent = '提交中…';
++
++      try {
++        const ticket = await api.createTicket({ title, description: text });
++        toast(
++          ticket.aiMode === 'FALLBACK'
++            ? '工单已提交；AI 服务不可用，已使用规则降级结果。'
++            : '工单已提交，AI 评估完成。',
++          'success',
++        );
++        window.location.hash = `#/tickets/${ticket.id}`;
++      } catch (error) {
++        if (error?.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
++          applyFieldErrors(form, error.fieldErrors);
++          toast('请检查表单中的错误提示。', 'warn');
++        } else {
++          toast(error?.message || '提交失败，请稍后重试。', 'error');
++        }
++        submitButton.disabled = false;
++        submitButton.textContent = '提交工单';
++      }
++    });
++
++    loadRecent(root);
++  },
++};
++
++/** 加载最近 5 张工单。 */
++async function loadRecent(root) {
++  const container = root.querySelector('#recent-tickets');
++  showLoading(container, '正在加载工单…');
++
++  try {
++    const tickets = await api.listTickets();
++    if (!tickets.length) {
++      showEmpty(container, '还没有工单', '提交第一张工单后，这里会显示它的审批进度。');
++      return;
++    }
++    container.innerHTML = `
++      <div class="ticket-list">
++        ${tickets.slice(0, 5).map((ticket) => ticketCard(ticket, { showSubmitter: false })).join('')}
++      </div>`;
++  } catch (error) {
++    showError(container, error, () => loadRecent(root));
++  }
++}
+diff --git a/src/main/webapp/app/views/login.js b/src/main/webapp/app/views/login.js
+new file mode 100644
+index 0000000..3a23ec5
+--- /dev/null
++++ b/src/main/webapp/app/views/login.js
+@@ -0,0 +1,99 @@
++/**
++ * 登录页：演示账号一键填充、错误映射（401/400/网络不可用）。
++ */
++
++import { login } from '../state/session.js';
++import { homePath } from '../constants.js';
++import { toast } from '../components/ui.js';
++
++export default {
++  /**
++   * @param {HTMLElement} root 登录布局的视图容器
++   */
++  async render(root) {
++    root.innerHTML = `
++      <div class="auth-card">
++        <p class="eyebrow">CST3492 · Assignment B</p>
++        <h1>登录 SmartTicket</h1>
++        <p class="muted">使用演示账号体验员工提交与管理员审批流程。</p>
++        <form id="login-form" class="form" novalidate>
++          <label class="field">
++            <span>用户名</span>
++            <input name="username" autocomplete="username" maxlength="64" required placeholder="例如 employee">
++          </label>
++          <label class="field">
++            <span>密码</span>
++            <input name="password" type="password" autocomplete="current-password" maxlength="200" required placeholder="请输入密码">
++          </label>
++          <p class="form-error" id="login-error" hidden></p>
++          <button class="btn btn-primary btn-block" type="submit">登录</button>
++        </form>
++        <div class="demo-accounts">
++          <p class="muted small">演示账号（点击自动填充）</p>
++          <div class="chip-row">
++            <button class="chip" type="button" data-user="employee" data-pass="employee123">员工 employee</button>
++            <button class="chip" type="button" data-user="admin" data-pass="admin123">管理员 admin</button>
++          </div>
++        </div>
++      </div>`;
++
++    const form = root.querySelector('#login-form');
++    const errorBox = root.querySelector('#login-error');
++    const submitButton = form.querySelector('button[type="submit"]');
++    let submitting = false;
++
++    root.querySelectorAll('[data-user]').forEach((chip) => {
++      chip.addEventListener('click', () => {
++        form.username.value = chip.getAttribute('data-user');
++        form.password.value = chip.getAttribute('data-pass');
++        form.username.focus();
++      });
++    });
++
++    form.addEventListener('submit', async (event) => {
++      event.preventDefault();
++      if (submitting) {
++        return;
++      }
++
++      const username = form.username.value.trim();
++      const password = form.password.value;
++      if (!username || !password) {
++        errorBox.hidden = false;
++        errorBox.textContent = '请输入用户名和密码。';
++        return;
++      }
++
++      errorBox.hidden = true;
++      submitting = true;
++      submitButton.disabled = true;
++      submitButton.textContent = '登录中…';
++
++      try {
++        const user = await login(username, password);
++        toast(`欢迎，${user.displayName}。`, 'success');
++        window.location.hash = `#${homePath(user.role)}`;
++      } catch (error) {
++        errorBox.hidden = false;
++        errorBox.textContent = describeLoginError(error);
++        submitting = false;
++        submitButton.disabled = false;
++        submitButton.textContent = '登录';
++      }
++    });
++  },
++};
++
++/** 将登录失败转换为用户可理解的提示。 */
++function describeLoginError(error) {
++  if (error?.status === 0) {
++    return '无法连接后端服务，请确认 WildFly 与应用已启动。';
++  }
++  if (error?.code === 'INVALID_CREDENTIALS') {
++    return '用户名或密码错误。';
++  }
++  if (error?.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
++    return Object.values(error.fieldErrors).join('；');
++  }
++  return error?.message || '登录失败，请稍后重试。';
++}
+diff --git a/src/main/webapp/app/views/notifications.js b/src/main/webapp/app/views/notifications.js
+new file mode 100644
+index 0000000..c390894
+--- /dev/null
++++ b/src/main/webapp/app/views/notifications.js
+@@ -0,0 +1,88 @@
++/**
++ * 通知中心：展示当前用户通知，支持标记已读。
++ * 通知接口尚未实现时自动回退 mock，并在页面上明确标注。
++ */
++
++import { api } from '../api/endpoints.js';
++import { isMocked } from '../api/client.js';
++import { refreshNotifications } from '../state/session.js';
++import {
++  escapeHtml,
++  formatDateTime,
++  showEmpty,
++  showError,
++  showLoading,
++  toast,
++} from '../components/ui.js';
++
++export default {
++  /**
++   * @param {HTMLElement} root 视图容器
++   */
++  async render(root) {
++    root.innerHTML = `
++      <div class="page-head">
++        <div>
++          <h1>通知中心</h1>
++          <p class="muted">新工单提醒与审批结果会显示在这里。</p>
++        </div>
++      </div>
++      <div id="notice-list"></div>`;
++
++    await load(root);
++  },
++};
++
++/** 加载通知列表。 */
++async function load(root) {
++  const container = root.querySelector('#notice-list');
++  showLoading(container, '正在加载通知…');
++
++  try {
++    const items = await api.listNotifications();
++    const mocked = isMocked('/notifications');
++
++    if (!items.length) {
++      showEmpty(container, '暂无通知', '提交或审批工单后会产生通知。');
++      return;
++    }
++
++    container.innerHTML = `
++      ${mocked ? '<p class="notice notice-mock">通知接口尚未由后端实现，当前展示演示数据（已标注 mock）。</p>' : ''}
++      <ul class="notice-list">
++        ${items.map((item) => noticeItem(item)).join('')}
++      </ul>`;
++
++    container.querySelectorAll('[data-read]').forEach((button) => {
++      button.addEventListener('click', async () => {
++        const id = button.getAttribute('data-read');
++        button.disabled = true;
++        try {
++          await api.markNotificationRead(id);
++          await refreshNotifications();
++          toast('已标记为已读。', 'success');
++          await load(root);
++        } catch (error) {
++          button.disabled = false;
++          toast(error?.message || '操作失败，请稍后重试。', 'error');
++        }
++      });
++    });
++  } catch (error) {
++    showError(container, error, () => load(root));
++  }
++}
++
++/** 单条通知。 */
++function noticeItem(item) {
++  return `
++    <li class="notice-item${item.read ? '' : ' is-unread'}">
++      <div>
++        <p class="notice-message">${escapeHtml(item.message)}</p>
++        <p class="muted small">${formatDateTime(item.createdAt)}</p>
++      </div>
++      ${item.read
++        ? '<span class="muted small">已读</span>'
++        : `<button class="btn btn-ghost" type="button" data-read="${item.id}">标记已读</button>`}
++    </li>`;
++}
+diff --git a/src/main/webapp/app/views/ticket-detail.js b/src/main/webapp/app/views/ticket-detail.js
+new file mode 100644
+index 0000000..2447ba9
+--- /dev/null
++++ b/src/main/webapp/app/views/ticket-detail.js
+@@ -0,0 +1,257 @@
++/**
++ * 工单详情：工单信息、AI 评估结果、人工审批面板与审计时间线。
++ * 审计接口未实现时自动回退 mock，并在页面上明确标注。
++ */
++
++import { api } from '../api/endpoints.js';
++import { isMocked } from '../api/client.js';
++import { getState } from '../state/store.js';
++import {
++  ACTION_LABEL,
++  CATEGORY_LABEL,
++  DECISION_LABEL,
++  PRIORITY_LABEL,
++  RISK_LABEL,
++} from '../constants.js';
++import {
++  aiModeBadge,
++  badge,
++  escapeHtml,
++  formatDateTime,
++  showEmpty,
++  showError,
++  showLoading,
++  statusBadge,
++  toast,
++} from '../components/ui.js';
++
++export default {
++  /**
++   * @param {HTMLElement} root 视图容器
++   * @param {{params: {id: string}}} context 路由参数
++   */
++  async render(root, context) {
++    await loadTicket(root, context.params.id);
++  },
++};
++
++/** 加载并渲染工单详情。 */
++async function loadTicket(root, ticketId) {
++  showLoading(root, '正在加载工单详情…');
++
++  let ticket;
++  try {
++    ticket = await api.getTicket(ticketId);
++  } catch (error) {
++    showError(root, error, () => loadTicket(root, ticketId));
++    return;
++  }
++
++  const user = getState().user;
++  root.innerHTML = renderDetail(ticket, user);
++  bindDecision(root, ticket);
++  loadAudit(root, ticket);
++}
++
++/** 渲染详情主体。 */
++function renderDetail(ticket, user) {
++  const aiFieldsMissing = !ticket.category
++    && !ticket.priority
++    && !ticket.riskLevel
++    && !ticket.summary
++    && !ticket.suggestion;
++  const backHref = user?.role === 'ADMIN' ? '#/admin' : '#/tickets';
++
++  return `
++    <a class="back-link" href="${backHref}">← 返回列表</a>
++
++    <div class="page-head">
++      <div>
++        <h1>${escapeHtml(ticket.title)}</h1>
++        <p class="muted small">
++          工单 #${ticket.id} · 提交人 ${escapeHtml(ticket.submittedBy?.displayName || '—')}
++          · ${formatDateTime(ticket.createdAt)}
++        </p>
++      </div>
++      <div class="badge-row">
++        ${statusBadge(ticket.status)}
++        ${aiModeBadge(ticket.aiMode)}
++      </div>
++    </div>
++
++    <section class="card">
++      <h2>工单描述</h2>
++      <p class="pre-wrap">${escapeHtml(ticket.description)}</p>
++    </section>
++
++    <section class="card ai-panel">
++      <div class="card-head">
++        <h2>AI 评估</h2>
++        <div class="badge-row">
++          ${aiModeBadge(ticket.aiMode)}
++          ${ticket.aiModel ? badge(ticket.aiModel, 'neutral') : ''}
++        </div>
++      </div>
++      <p class="notice">AI 辅助，需人工复核。最终审批结果以管理员决定为准。</p>
++      ${aiFieldsMissing
++        ? '<p class="notice notice-warn">本次评估未返回结构化字段，通常表示 AI 服务不可用并已降级为规则模式，请人工判断。</p>'
++        : ''}
++      <div class="ai-grid">
++        ${aiItem('分类', ticket.category ? (CATEGORY_LABEL[ticket.category] || ticket.category) : '—')}
++        ${aiItem('优先级', ticket.priority ? (PRIORITY_LABEL[ticket.priority] || ticket.priority) : '—')}
++        ${aiItem('风险等级', ticket.riskLevel ? (RISK_LABEL[ticket.riskLevel] || ticket.riskLevel) : '—')}
++      </div>
++      <div class="ai-block">
++        <span>摘要</span>
++        <p>${ticket.summary ? escapeHtml(ticket.summary) : '—'}</p>
++      </div>
++      <div class="ai-block">
++        <span>处理建议</span>
++        <p>${ticket.suggestion ? escapeHtml(ticket.suggestion) : '—'}</p>
++      </div>
++    </section>
++
++    ${ticket.approval ? renderApproval(ticket.approval) : ''}
++    ${renderDecisionPanel(ticket, user)}
++
++    <section class="card">
++      <h2>审计时间线</h2>
++      <div data-audit></div>
++    </section>`;
++}
++
++/** 单个 AI 字段。 */
++function aiItem(label, value) {
++  return `<div class="ai-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
++}
++
++/** 已产生的审批结果。 */
++function renderApproval(approval) {
++  const approved = approval.decision === 'APPROVE';
++  return `
++    <section class="card">
++      <div class="card-head">
++        <h2>审批结果</h2>
++        <div class="badge-row">${badge(DECISION_LABEL[approval.decision] || approval.decision, approved ? 'success' : 'danger')}</div>
++      </div>
++      <p class="muted small">
++        审批人 ${escapeHtml(approval.reviewer?.displayName || '—')} · ${formatDateTime(approval.createdAt)}
++      </p>
++      <p class="pre-wrap">${approval.comment ? escapeHtml(approval.comment) : '（未填写审批意见）'}</p>
++    </section>`;
++}
++
++/** 管理员审批面板：仅 PENDING_APPROVAL 工单可见。 */
++function renderDecisionPanel(ticket, user) {
++  if (user?.role !== 'ADMIN' || ticket.status !== 'PENDING_APPROVAL') {
++    return '';
++  }
++  return `
++    <section class="card" data-decision-panel>
++      <h2>人工审批</h2>
++      <p class="muted small">审批意见可选，驳回时建议填写原因（最多 1000 字）。决定提交后不可修改。</p>
++      <label class="field">
++        <span>审批意见</span>
++        <textarea id="decision-comment" rows="3" maxlength="1000" placeholder="例如：已与 IT 服务台核实，权限已开通。"></textarea>
++      </label>
++      <div class="form-actions" style="margin-top: 12px;">
++        <button class="btn btn-success" type="button" data-decision="APPROVE">通过</button>
++        <button class="btn btn-danger" type="button" data-decision="REJECT">驳回</button>
++      </div>
++    </section>`;
++}
++
++/** 绑定审批按钮：提交后刷新详情；409 冲突时重新加载最新状态。 */
++function bindDecision(root, ticket) {
++  const panel = root.querySelector('[data-decision-panel]');
++  if (!panel) {
++    return;
++  }
++
++  const commentInput = panel.querySelector('#decision-comment');
++
++  panel.querySelectorAll('[data-decision]').forEach((button) => {
++    button.addEventListener('click', async () => {
++      const decision = button.getAttribute('data-decision');
++      const comment = commentInput.value.trim();
++
++      if (comment.length > 1000) {
++        toast('审批意见不能超过 1000 字。', 'warn');
++        return;
++      }
++      if (decision === 'REJECT' && !window.confirm('确认驳回该工单？驳回后不可重提。')) {
++        return;
++      }
++
++      panel.querySelectorAll('button').forEach((item) => {
++        item.disabled = true;
++      });
++
++      try {
++        await api.decideTicket(ticket.id, decision, comment);
++        toast(`工单已${decision === 'APPROVE' ? '通过' : '驳回'}。`, 'success');
++        await loadTicket(root, ticket.id);
++      } catch (error) {
++        panel.querySelectorAll('button').forEach((item) => {
++          item.disabled = false;
++        });
++        toast(describeDecisionError(error), 'error');
++        if (error?.status === 409) {
++          await loadTicket(root, ticket.id);
++        }
++      }
++    });
++  });
++}
++
++/** 审批失败的提示映射。 */
++function describeDecisionError(error) {
++  if (error?.status === 403) {
++    return '只有管理员可以审批工单。';
++  }
++  if (error?.status === 409) {
++    return '工单状态已变化（可能已被其他管理员处理），已刷新最新状态。';
++  }
++  return error?.message || '审批失败，请稍后重试。';
++}
++
++/** 加载审计时间线（后端未实现时使用与契约一致的 mock 数据）。 */
++async function loadAudit(root, ticket) {
++  const container = root.querySelector('[data-audit]');
++  if (!container) {
++    return;
++  }
++
++  showLoading(container, '正在加载审计时间线…');
++
++  try {
++    const entries = await api.getTicketAudit(ticket);
++    const mocked = isMocked(`/tickets/${ticket.id}/audit`);
++
++    if (!entries.length) {
++      showEmpty(container, '暂无审计记录');
++      return;
++    }
++
++    container.innerHTML = `
++      ${mocked ? '<p class="notice notice-mock">审计接口尚未由后端实现，当前展示与契约一致的演示数据（已标注 mock）。</p>' : ''}
++      <ol class="timeline">
++        ${entries.map((entry) => timelineItem(entry)).join('')}
++      </ol>`;
++  } catch (error) {
++    showError(container, error, () => loadAudit(root, ticket));
++  }
++}
++
++/** 单条审计事件。 */
++function timelineItem(entry) {
++  const actor = entry.actor || {};
++  return `
++    <li class="timeline-item">
++      <div class="timeline-body">
++        <p class="timeline-title">${escapeHtml(ACTION_LABEL[entry.action] || entry.action)}</p>
++        <p class="muted small">${escapeHtml(actor.displayName || actor.username || '系统')} · ${formatDateTime(entry.createdAt)}</p>
++        <p class="timeline-detail">${escapeHtml(entry.detail)}</p>
++      </div>
++    </li>`;
++}
+diff --git a/src/main/webapp/app/views/tickets.js b/src/main/webapp/app/views/tickets.js
+new file mode 100644
+index 0000000..c29479c
+--- /dev/null
++++ b/src/main/webapp/app/views/tickets.js
+@@ -0,0 +1,74 @@
++/**
++ * 工单列表：员工只看自己的，管理员看全部；支持按状态筛选。
++ */
++
++import { api } from '../api/endpoints.js';
++import { getState } from '../state/store.js';
++import { showEmpty, showError, showLoading, ticketCard } from '../components/ui.js';
++
++const FILTERS = [
++  { value: '', label: '全部' },
++  { value: 'PENDING_APPROVAL', label: '待审批' },
++  { value: 'APPROVED', label: '已通过' },
++  { value: 'REJECTED', label: '已驳回' },
++];
++
++export default {
++  /**
++   * @param {HTMLElement} root 视图容器
++   */
++  async render(root) {
++    const isAdmin = getState().user?.role === 'ADMIN';
++
++    root.innerHTML = `
++      <div class="page-head">
++        <div>
++          <h1>${isAdmin ? '全部工单' : '我的工单'}</h1>
++          <p class="muted">${isAdmin ? '管理员可查看所有员工提交的工单。' : '这里只显示由你提交的工单。'}</p>
++        </div>
++      </div>
++      <div class="filter-row" id="status-filter">
++        ${FILTERS.map((filter) => `
++          <button class="filter-chip${filter.value === '' ? ' is-active' : ''}" type="button" data-status="${filter.value}">
++            ${filter.label}
++          </button>`).join('')}
++      </div>
++      <div id="ticket-list"></div>`;
++
++    const listContainer = root.querySelector('#ticket-list');
++
++    root.querySelectorAll('.filter-chip').forEach((chip) => {
++      chip.addEventListener('click', () => {
++        root.querySelectorAll('.filter-chip').forEach((item) => {
++          item.classList.toggle('is-active', item === chip);
++        });
++        load(listContainer, chip.getAttribute('data-status'), isAdmin);
++      });
++    });
++
++    load(listContainer, '', isAdmin);
++  },
++};
++
++/** 按状态加载工单列表。 */
++async function load(container, status, isAdmin) {
++  showLoading(container, '正在加载工单…');
++
++  try {
++    const tickets = await api.listTickets(status);
++    if (!tickets.length) {
++      showEmpty(
++        container,
++        '没有符合条件的工单',
++        status ? '换一个状态筛选试试。' : '提交工单后会显示在这里。',
++      );
++      return;
++    }
++    container.innerHTML = `
++      <div class="ticket-list">
++        ${tickets.map((ticket) => ticketCard(ticket, { showSubmitter: isAdmin })).join('')}
++      </div>`;
++  } catch (error) {
++    showError(container, error, () => load(container, status, isAdmin));
++  }
++}
+diff --git a/src/main/webapp/index.html b/src/main/webapp/index.html
+index 4a3ce08..3f0b56c 100644
+--- a/src/main/webapp/index.html
++++ b/src/main/webapp/index.html
+@@ -3,54 +3,20 @@
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+-  <title>SmartTicket</title>
+-  <style>
+-    :root {
+-      color-scheme: light dark;
+-      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+-    }
+-
+-    body {
+-      display: grid;
+-      min-height: 100vh;
+-      margin: 0;
+-      place-items: center;
+-      background: #f4f6f8;
+-      color: #1f2933;
+-    }
+-
+-    main {
+-      width: min(38rem, calc(100% - 3rem));
+-    }
+-
+-    .eyebrow {
+-      margin: 0 0 0.75rem;
+-      color: #52606d;
+-      font-size: 0.875rem;
+-      letter-spacing: 0.04em;
+-    }
+-
+-    h1 {
+-      margin: 0;
+-      font-size: clamp(2.5rem, 7vw, 4rem);
+-    }
+-
+-    p {
+-      line-height: 1.7;
+-    }
+-
+-    a {
+-      color: #0b63ce;
+-    }
+-  </style>
++  <title>SmartTicket · 智能工单与审批</title>
++  <link rel="stylesheet" href="app/styles/app.css">
+ </head>
+ <body>
+-<main>
+-  <p class="eyebrow">CST3492 · Assignment B</p>
+-  <h1>SmartTicket</h1>
+-  <p>AI 辅助的智能工单/审批协同平台</p>
+-  <p>仓库已初始化。业务界面、AI 评估和管理端审批流程将按项目分工继续实现。</p>
+-  <p><a href="api/health">检查后端健康状态</a></p>
+-</main>
++  <!--
++    SPA 入口：页面本身只保留 #app 容器，所有内容由 app/main.js 按 hash 路由渲染。
++    这里不做服务端路由 fallback，刷新任意 #/xxx 都由同一个 index.html 承载。
++  -->
++  <div id="app" class="app-loading">
++    <div class="boot-splash">
++      <span class="spinner"></span>
++      <p>正在加载 SmartTicket…</p>
++    </div>
++  </div>
++  <script type="module" src="app/main.js"></script>
+ </body>
+ </html>

@@ -1,0 +1,543 @@
+commit 93717fd1b9be789118f9c1da5c54932d949577ca
+Author: lkkk0216
+Date: 2026-12-22T10:43:20+08:00
+Subject: test(api): add REST Assured cross-module tests and Maven verification profile (#15)
+
+
+
+diff --git a/README.md b/README.md
+index db3c55c..1579768 100644
+--- a/README.md
++++ b/README.md
+@@ -125,7 +125,7 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预
+ └── README.md
+ ```
+ 
+-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；Docker/PostgreSQL 和完整 API 测试仍在推进。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
++当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；跨模块 API 测试已在 H2 验证，Docker/PostgreSQL 待联调。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+ 
+ ## 快速开始
+ 
+@@ -145,9 +145,16 @@ mvn clean package
+ 
+ 当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知，容器化仍待验证。
+ 
+-### 审计与通知联调
++### 自动化测试（JDK 17）
+ 
+-使用独立的本地测试实例和演示账号，部署 WAR 后运行 `mvn -Dtest=AuditNotificationIT -Dsmartticket.asyncIT=true test`。默认端口 8080、AI 模式 MOCK。测试会创建并审批两张虚构工单，轮询异步结果。配置和结果见[联调记录](docs/async-verification.md)。
++| 命令 | 前置条件与结果 |
++| --- | --- |
++| `mvn test` / `mvn clean verify` | JUnit 5 + Mockito 单元测试。无需部署、`.env` 或真实密钥，需允许本机 HTTP 替身监听。Surefire 报告在 `target/surefire-reports/`。 |
++| `mvn -Papi-it verify` | 先运行单元测试，再用 REST Assured 请求已部署的本机测试实例。Failsafe 报告在 `target/failsafe-reports/`。 |
++
++先构建并将同版本 WAR 部署到独立测试库，启用演示账号 `employee`、`employee2`、`admin`，确认 `GET /api/health` 返回 `UP`。默认访问 `127.0.0.1:8080`，服务端用 `mock`。集成测试会写入三张虚构工单及关联记录，不自动清库。请勿指向共享或真实模型实例。Profile 不负责启动或重新部署服务。
++
++其他端口、缺密钥降级、用例与风险见[测试说明](docs/testing.md)。仅运行审计与通知时仍可使用[原联调命令](docs/async-verification.md)。
+ 
+ ### AI 评估与验证
+ 
+diff --git a/docs/ai-usage-log.md b/docs/ai-usage-log.md
+index 0e52b03..8595831 100644
+--- a/docs/ai-usage-log.md
++++ b/docs/ai-usage-log.md
+@@ -26,6 +26,7 @@
+ | 2026-12-20 | 代码评审修订 | OpenAI Codex（GPT-6） | 根据评审意见，修正降级关键词误判，补充业务规则测试，并在调用外部模型前对标题和描述脱敏。 | 采用标题优先、故障语境和否定词判断，区分报销申请与报销系统故障；只处理外发副本，保留原文用于本地规则判断。 | 新增 17 项业务规则和 13 项脱敏相关测试，检查 HTTP 替身收到的请求及调用失败后的风险判断；`mvn verify` 通过 73 项测试，未重复调用真实模型。 | 规则仍可能误判或漏识别未标注的个人信息，需结合更多虚构工单复核。 | 雷凯 |
+ | 2026-12-21 | 异步审计与通知 | OpenAI Codex（GPT-6） | 根据 Issue #4 和后端事件契约，生成审计、通知实体、CDI 异步监听器和三个 REST 接口，补充权限及异步失败测试。 | 审计与通知各用独立事务。按 OpenAPI 限定本人通知，管理员可查全部工单审计；记录固定操作说明，避免复制工单和审批意见中的敏感内容。 | JDK 17 下 `mvn verify` 通过 75 项测试；WildFly 31 + H2 分别验证 mock、缺密钥和连接失败，检查提交、通过、驳回、越权、重复审批和通知已读，见[联调记录](async-verification.md)。 | 权限和失败处理已通过人工评审，修订见下行；PostgreSQL 随容器化联调。 | 雷凯 |
+ | 2026-12-21 | 代码评审修订 | OpenAI Codex（GPT-6） | 根据对 Issue #4 的评审，移除审计和通知接口的前端自动 mock 回退，避免隐藏真实请求错误。 | 保留后端 AI 的 MOCK 模式和异步失败仅记日志的处理。列表加载失败时提示重试，已读请求失败时保留未读状态。 | JDK 17 下 `mvn verify` 通过 75 项测试。Chromium 模拟 404、501 和网络中断，验证错误提示、重试与已读操作，见[联调记录](async-verification.md)。 | 本次涉及前端 API 封装和视图，合并前同步前端负责人；PostgreSQL 随容器化验证。 | 雷凯 |
++| 2026-12-21 | 测试与验证 | OpenAI Codex（GPT-6） | 对照 Issue #5 和团队分工，配置 REST Assured 与 Failsafe，补充跨模块用例，复核会话、权限、输入边界及 AI 降级。 | 把 API 测试放入独立的 `api-it` Profile，复用 #4 的审计与通知场景；各模块负责人维护本人单测，真实模型测试独立执行。 | 无 `.env` 的副本执行 `mvn clean verify` 通过 77 项；WildFly 31 + H2 在 MOCK 和缺密钥 FALLBACK 下各通过 6 项 API 测试，服务不可达时构建失败，见[测试说明](testing.md)。 | 复核通过，认可权限与异常路径覆盖、异步断言及测试隔离，无需修改。PostgreSQL 和重启持久化随 #7 验证。 | 雷凯 |
+ | 2026-12-21 | 前端文案润色与徽标修复 | DeepSeek Harness（deepseek-flash） | 审查登录页、员工工作台、工单列表与详情、审批队列和通知中心的界面文案，删除重复说明、技术实现措辞和课程标签；定位无未读通知时红点仍显示旧数字的问题。 | 采用：保留 AI 辅助/人工复核提示及操作、状态和错误提示，精简冗余文案。未读徽标改为 `[hidden]` 强制隐藏，并在计数归零时清空文本。 | `mvn clean verify` 通过；WildFly + Chromium（Playwright）验证无未读时徽标 `display:none`，收到通知显示 1，标记已读后隐藏且文本为空，页面无未捕获异常。 | 提交 PR 待评审；未增加跨会话实时推送，红点刷新仍依赖登录、进入通知中心及当前页面内的状态更新。 | 孙铭坤 |
+ 
+ ## 后续必须补齐的记录
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 53002bf..58c3bf6 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -58,7 +58,7 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
+ | `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
+ | `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
+ | `src/main/webapp/WEB-INF/web.xml` | Session Cookie、超时和跟踪模式配置 | 孙铭坤 | 已创建 |
+-| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 认证/工单单测已扩充，API 集成测试待补充 |
++| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 单元测试和跨模块 API 测试已在本地 H2 环境验证 |
+ | `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 待实现 |
+ | `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 已创建 |
+ 
+@@ -257,7 +257,7 @@ SMARTTICKET_AI_TIMEOUT_SECONDS
+ 
+ 测试归属：每个模块主责人补本模块测试；雷凯搭建测试基础设施、定义 API 测试用例并评审质量。测试不能只覆盖正常路径，至少覆盖：未登录、员工访问他人资源、重复审批、驳回/通过后的状态、AI 超时/非法 JSON/缺字段、空标题/超长输入。`mvn test` 应可运行单元测试；集成测试的运行方式在 D1 确定并写入 README，不能依赖未提交的本地配置。
+ 
+-当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试由测试工作包继续补充。
++当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试使用 `mvn -Papi-it verify` 对已部署实例执行，见[测试说明](testing.md)。
+ 
+ ## 11. 风险与待验证事项
+ 
+diff --git a/docs/testing.md b/docs/testing.md
+new file mode 100644
+index 0000000..55d87f8
+--- /dev/null
++++ b/docs/testing.md
+@@ -0,0 +1,35 @@
++# 跨模块测试与复现（Issue #5）
++
++各模块主责人维护本人新增逻辑的单元测试。雷凯维护测试配置、跨模块用例和覆盖审查。变更接口或错误码时同步检查 OpenAPI 和下表断言。
++
++## 复现步骤
++
++1. 使用 JDK 17、Maven 3.9，运行 `mvn clean verify`。首次构建需下载依赖。默认 Surefire 运行 `*Test`，不读取本地密钥文件，不需要 WildFly。AI 异常响应由本机 HTTP 替身提供。
++2. 将本次生成的 `target/smart-ticket.war` 部署到独立 WildFly 31 根上下文，配置 `java:jboss/datasources/SmartTicketDS` 和 README 演示账号。下表端口是示例，可替换为测试实例实际端口。每次变更环境变量后重启服务。
++3. 运行对应命令。`smartticket.expectedMode` 只校验结果，不切换服务端模式。每次运行写入三张虚构工单，使用返回的 ID 匹配审计和通知。使用可丢弃的库，按需重建。不要连接生产库或配置真实密钥。
++
++| 服务端环境 | 命令 |
++| --- | --- |
++| `SMARTTICKET_AI_PROVIDER=mock` | `mvn -Papi-it -Dsmartticket.port=19080 verify` |
++| `SMARTTICKET_AI_PROVIDER=openai-compatible`，取消设置 `SMARTTICKET_AI_API_KEY`，模型 `SMARTTICKET_AI_MODEL=offline`，地址 `SMARTTICKET_AI_BASE_URL=http://127.0.0.1:1/v1` | `mvn -Papi-it -Dsmartticket.port=19180 -Dsmartticket.expectedMode=FALLBACK verify` |
++
++Failsafe 仅选择 `api/*IT` 和 `AuditNotificationIT`，不执行 `LiveAiIT`。检查 `target/surefire-reports/` 和 `target/failsafe-reports/` 中的 XML 和文本，确认两类测试都执行且没有失败、错误或跳过。下一轮会覆盖同名报告，留证前按模式分别保存。`clean` 会删除整个 `target/`。
++
++## 测试矩阵
++
++| 测试 | 关键断言 |
++| --- | --- |
++| TicketApiIT · 健康与会话 | 服务名与 UP；错误密码、匿名访问、退出后重用会话均为 401；登录后身份与角色正确。 |
++| TicketApiIT · 工单校验 | 空白标题或描述、121 字标题、4001 字描述、未知筛选状态返回 400 和 VALIDATION_FAILED。 |
++| TicketApiIT · 权限和审批 | 管理员提交、员工审批返回 403；他人工单在列表中不可见，详情返回 404；缺失或非法决定、1001 字意见均返回 400。失败后状态仍待审批，通过后移出待审列表。 |
++| AuditNotificationIT · 通过和驳回 | 校验 AI 字段落库和对应审计事件、审批终态、重复审批 409、审计时间及隐私、收件人隔离、越权已读无副作用和重复已读 204。按工单轮询，等待窗口 5 秒。 |
++| AuditServiceTest | 本人以外的员工访问与工单不存在均返回同一 404 错误码，且不查询审计明细。 |
++| 既有单元测试 | 认证、状态机、通知接收人、异步失败、AI 超时、非法 JSON、缺字段、脱敏与规则降级。异常模型输出在替身层验证，部署层验证缺密钥降级。 |
++
++## 2026-12-21 本机结果与剩余风险
++
++- JDK 17、Maven 3.9.9，仅复制 `pom.xml` 和 `src/` 到新目录，无 `.env`，`mvn clean verify` 通过 77 项。WAR 未发现 REST Assured、Groovy、JUnit、Mockito 或 `.env`。
++- WildFly 31.0.1.Final、两套 H2 内存库。上述命令使用已缓存依赖加 `-o` 运行，MOCK 与 FALLBACK 各通过 77 项单元测试和 6 项 API 测试，均无跳过。两种模式复用同一套用例。原 #4 单独运行命令在 MOCK 下通过 2 项。
++- 反向检查使用未监听的本机端口 1，6 项 API 测试连接失败，Failsafe 在 verify 阶段使构建失败。
++- 当前覆盖顺序重复审批，未模拟两名管理员并发竞争；未验证会话自然超时。建议后端负责人结合事务与会话配置复核。异步轮询验证正常时限内的结果，不证明故障恢复或长期无重复。
++- PostgreSQL、重启持久化待 #7 环境就绪后验证。真实模型按 README 单独执行，本轮未调用。浏览器交互另见[前端联调记录](web-integration.md)。
+diff --git a/pom.xml b/pom.xml
+index 64ea763..e62b53f 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -49,6 +49,12 @@
+             <version>1.1.7</version>
+             <scope>test</scope>
+         </dependency>
++        <dependency>
++            <groupId>io.rest-assured</groupId>
++            <artifactId>rest-assured</artifactId>
++            <version>5.5.1</version>
++            <scope>test</scope>
++        </dependency>
+     </dependencies>
+ 
+     <build>
+@@ -77,4 +83,37 @@
+             </plugin>
+         </plugins>
+     </build>
++
++    <profiles>
++        <profile>
++            <id>api-it</id>
++            <build>
++                <plugins>
++                    <plugin>
++                        <groupId>org.apache.maven.plugins</groupId>
++                        <artifactId>maven-failsafe-plugin</artifactId>
++                        <version>3.5.2</version>
++                        <configuration>
++                            <includes>
++                                <include>**/api/*IT.java</include>
++                                <include>**/AuditNotificationIT.java</include>
++                            </includes>
++                            <failIfNoTests>true</failIfNoTests>
++                            <systemPropertyVariables>
++                                <smartticket.asyncIT>true</smartticket.asyncIT>
++                            </systemPropertyVariables>
++                        </configuration>
++                        <executions>
++                            <execution>
++                                <goals>
++                                    <goal>integration-test</goal>
++                                    <goal>verify</goal>
++                                </goals>
++                            </execution>
++                        </executions>
++                    </plugin>
++                </plugins>
++            </build>
++        </profile>
++    </profiles>
+ </project>
+diff --git a/src/test/java/com/cst3492/ticket/api/ApiSession.java b/src/test/java/com/cst3492/ticket/api/ApiSession.java
+new file mode 100644
+index 0000000..bbd51cf
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/api/ApiSession.java
+@@ -0,0 +1,58 @@
++package com.cst3492.ticket.api;
++
++import io.restassured.config.HttpClientConfig;
++import io.restassured.config.RestAssuredConfig;
++import io.restassured.filter.session.SessionFilter;
++import io.restassured.specification.RequestSpecification;
++import jakarta.json.Json;
++import jakarta.json.JsonObject;
++import jakarta.json.JsonValue;
++
++import java.io.StringReader;
++
++import static io.restassured.RestAssured.given;
++import static org.junit.jupiter.api.Assertions.*;
++
++/** One cookie per actor. Only target disposable, loopback deployments. */
++public final class ApiSession {
++    private final SessionFilter cookie = new SessionFilter();
++
++    private RequestSpecification request() {
++        return given().baseUri("http://127.0.0.1").port(Integer.parseInt(System.getProperty("smartticket.port", "8080")))
++                .basePath("/api").filter(cookie).redirects().follow(false)
++                .config(RestAssuredConfig.config().httpClient(HttpClientConfig.httpClientConfig()
++                        .setParam("http.connection.timeout", 3000).setParam("http.socket.timeout", 10000)))
++                .accept("application/json");
++    }
++
++    public static ApiSession login(String username) {
++        var client = new ApiSession();
++        var user = call(client, "/auth/login", Json.createObjectBuilder().add("username", username)
++                .add("password", username.equals("admin") ? "admin123" : "employee123").build(), 200).asJsonObject();
++        assertEquals(username, user.getString("username"));
++        assertEquals(username.equals("admin") ? "ADMIN" : "EMPLOYEE", user.getString("role"));
++        return client;
++    }
++
++    /** A null payload selects GET. POST bodies are serialized explicitly with JSON-P. */
++    public static JsonValue call(ApiSession client, String path, JsonObject payload, int status) {
++        var request = client.request();
++        var response = payload == null ? request.get(path)
++                : request.contentType("application/json; charset=UTF-8").body(payload.toString()).post(path);
++        assertEquals(status, response.statusCode(), path);
++        if (status == 204) {
++            assertEquals(0, response.asByteArray().length, path);
++            return JsonValue.NULL;
++        }
++        assertTrue(response.contentType().startsWith("application/json"), path);
++        try (var reader = Json.createReader(new StringReader(response.asString()))) {
++            return reader.readValue();
++        }
++    }
++
++    public void error(String path, JsonObject payload, int status, String code) {
++        var error = call(this, path, payload, status).asJsonObject();
++        assertEquals(code, error.getString("code"), path);
++        assertFalse(error.getString("message").isBlank(), path);
++    }
++}
+diff --git a/src/test/java/com/cst3492/ticket/api/TicketApiIT.java b/src/test/java/com/cst3492/ticket/api/TicketApiIT.java
+new file mode 100644
+index 0000000..5deb78c
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/api/TicketApiIT.java
+@@ -0,0 +1,81 @@
++package com.cst3492.ticket.api;
++
++import jakarta.json.Json;
++import jakarta.json.JsonObject;
++import org.junit.jupiter.api.Test;
++
++import static com.cst3492.ticket.api.ApiSession.*;
++import static jakarta.json.JsonValue.EMPTY_JSON_OBJECT;
++import static org.junit.jupiter.api.Assertions.*;
++
++class TicketApiIT {
++    private static JsonObject ticket(String title, String description) {
++        return Json.createObjectBuilder().add("title", title).add("description", description).build();
++    }
++
++    @Test
++    void deployedServiceIsReady() {
++        var health = call(new ApiSession(), "/health", null, 200).asJsonObject();
++        assertEquals("smart-ticket", health.getString("service"));
++        assertEquals("UP", health.getString("status"));
++    }
++
++    @Test
++    void failedLoginAndLogoutDoNotGrantAccess() {
++        var guest = new ApiSession();
++        guest.error("/auth/login", Json.createObjectBuilder().add("username", "employee")
++                .add("password", "incorrect").build(), 401, "INVALID_CREDENTIALS");
++        guest.error("/auth/me", null, 401, "UNAUTHENTICATED");
++        guest.error("/tickets", null, 401, "UNAUTHENTICATED");
++        guest.error("/tickets", ticket("VPN", "Offline"), 401, "UNAUTHENTICATED");
++        var owner = login("employee");
++        assertEquals("employee", call(owner, "/auth/me", null, 200).asJsonObject().getString("username"));
++        call(owner, "/auth/logout", EMPTY_JSON_OBJECT, 204);
++        owner.error("/auth/me", null, 401, "UNAUTHENTICATED");
++        owner.error("/tickets", null, 401, "UNAUTHENTICATED");
++    }
++
++    @Test
++    void invalidInputIsRejectedBeforeCreation() {
++        var owner = login("employee");
++        for (var body : new JsonObject[]{ticket("  ", "Offline"), ticket("VPN", " "),
++                ticket("x".repeat(121), "Offline"), ticket("VPN", "x".repeat(4001))}) {
++            owner.error("/tickets", body, 400, "VALIDATION_FAILED");
++        }
++        owner.error("/tickets?status=INVALID", null, 400, "VALIDATION_FAILED");
++    }
++
++    @Test
++    void onlyAdminMayDecideAndInvalidRequestsLeaveTicketPending() {
++        var owner = login("employee");
++        var other = login("employee2");
++        var admin = login("admin");
++        var body = ticket("虚构 VPN 连接失败", "Fictional test case");
++        admin.error("/tickets", body, 403, "FORBIDDEN");
++        var created = call(owner, "/tickets", body, 201).asJsonObject();
++        assertEquals(body.getString("title"), created.getString("title"));
++        long id = created.getJsonNumber("id").longValueExact();
++        String path = "/tickets/" + id;
++        assertTrue(listed(owner, id));
++        assertTrue(listed(admin, id));
++        assertFalse(listed(other, id));
++        other.error(path, null, 404, "TICKET_NOT_FOUND");
++
++        String decision = path + "/decision";
++        var approve = Json.createObjectBuilder().add("decision", "APPROVE").build();
++        new ApiSession().error(decision, approve, 401, "UNAUTHENTICATED");
++        owner.error(decision, approve, 403, "FORBIDDEN");
++        admin.error(decision, EMPTY_JSON_OBJECT, 400, "VALIDATION_FAILED");
++        admin.error(decision, Json.createObjectBuilder().add("decision", "INVALID").build(), 400, "BAD_REQUEST");
++        admin.error(decision, Json.createObjectBuilder(approve).add("comment", "x".repeat(1001)).build(),
++                400, "VALIDATION_FAILED");
++        assertEquals("PENDING_APPROVAL", call(owner, path, null, 200).asJsonObject().getString("status"));
++        call(admin, decision, approve, 200);
++        assertFalse(listed(owner, id));
++    }
++
++    private static boolean listed(ApiSession user, long id) {
++        return call(user, "/tickets?status=PENDING_APPROVAL", null, 200).asJsonArray().stream()
++                .anyMatch(row -> row.asJsonObject().getJsonNumber("id").longValueExact() == id);
++    }
++}
+diff --git a/src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java b/src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java
+index e9c1290..884a138 100644
+--- a/src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java
++++ b/src/test/java/com/cst3492/ticket/audit/AuditNotificationIT.java
+@@ -4,49 +4,20 @@ import jakarta.json.Json;
+ import jakarta.json.JsonArray;
+ import jakarta.json.JsonObject;
+ import jakarta.json.JsonValue;
+-import org.junit.jupiter.api.Test;
++import com.cst3492.ticket.api.ApiSession;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.ValueSource;
+ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+ 
+-import java.io.StringReader;
+-import java.net.CookieManager;
+-import java.net.URI;
+-import java.net.http.HttpClient;
+-import java.net.http.HttpRequest;
+-import java.net.http.HttpResponse;
+ import java.time.Instant;
+ 
++import static com.cst3492.ticket.api.ApiSession.*;
+ import static org.junit.jupiter.api.Assertions.*;
+ 
+ /** Opt in against a disposable local WildFly instance with the README demo accounts. */
+ @EnabledIfSystemProperty(named = "smartticket.asyncIT", matches = "true")
+ class AuditNotificationIT {
+-    private static final String API = "http://127.0.0.1:" + Integer.getInteger("smartticket.port", 8080) + "/api";
+-
+-    private static HttpClient session() {
+-        return HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+-    }
+-
+-    private static JsonValue call(HttpClient client, String path, JsonObject payload, int status) throws Exception {
+-        var request = HttpRequest.newBuilder(URI.create(API + path)).timeout(java.time.Duration.ofSeconds(5));
+-        if (payload != null) {
+-            request.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(payload.toString()));
+-        }
+-        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+-        assertEquals(status, response.statusCode(), path);
+-        if (status >= 400 || status == 204) return JsonValue.NULL;
+-        try (var reader = Json.createReader(new StringReader(response.body()))) {
+-            return reader.readValue();
+-        }
+-    }
+-
+-    private static HttpClient login(String username) throws Exception {
+-        var client = session();
+-        call(client, "/auth/login", Json.createObjectBuilder().add("username", username)
+-                .add("password", username.equals("admin") ? "admin123" : "employee123").build(), 200);
+-        return client;
+-    }
+-
+-    private static JsonArray await(HttpClient client, String path, long ticket, int count) throws Exception {
++    private static JsonArray await(ApiSession client, String path, long ticket, int count) throws Exception {
+         long deadline = System.nanoTime() + 5_000_000_000L;
+         do {
+             var rows = call(client, path, null, 200).asJsonArray();
+@@ -64,61 +35,66 @@ class AuditNotificationIT {
+         return fail("Timeout waiting for " + path);
+     }
+ 
+-    @Test
+-    void submissionDecisionTimelineAndInboxIsolation() throws Exception {
+-        var guest = session();
++    @ParameterizedTest
++    @ValueSource(strings = {"APPROVE", "REJECT"})
++    void submissionDecisionTimelineAndInboxIsolation(String decision) throws Exception {
++        var guest = new ApiSession();
+         call(guest, "/notifications", null, 401);
+         call(guest, "/tickets/1/audit", null, 401);
+         call(guest, "/notifications/1/read", JsonValue.EMPTY_JSON_OBJECT, 401);
+         var owner = login("employee");
+         var other = login("employee2");
+         var admin = login("admin");
+-        for (String decision : new String[]{"APPROVE", "REJECT"}) {
+-            var ticket = call(owner, "/tickets", Json.createObjectBuilder()
+-                    .add("title", "VPN demo").add("description", "Fictional connection issue").build(), 201)
+-                    .asJsonObject();
+-            long id = ticket.getJsonNumber("id").longValue();
+-            String path = "/tickets/" + id;
+-            assertEquals(System.getProperty("smartticket.expectedMode", "MOCK"), ticket.getString("aiMode"));
+-            assertEquals("PENDING_APPROVAL", ticket.getString("status"));
+-            var stored = call(owner, path, null, 200).asJsonObject();
+-            for (String key : new String[]{"aiMode", "category", "priority", "riskLevel", "summary", "suggestion"}) {
+-                assertFalse(stored.getString(key).isBlank());
+-                assertEquals(ticket.getString(key), stored.getString(key));
+-            }
+-            call(other, path + "/audit", null, 404);
+-            var submitted = await(admin, path + "/audit", id, 2);
+-            assertEquals("TICKET_SUBMITTED", submitted.getJsonObject(0).getString("action"));
+-            assertEquals(ticket.getString("aiMode").equals("FALLBACK") ? "AI_FALLBACK" : "AI_ASSESSED",
+-                    submitted.getJsonObject(1).getString("action"));
+-            var pending = await(admin, "/notifications", id, 1).getJsonObject(0);
+-            assertFalse(pending.getBoolean("read"));
+-            call(owner, "/notifications/" + pending.getInt("id") + "/read", JsonValue.EMPTY_JSON_OBJECT, 404);
+-            var body = Json.createObjectBuilder().add("decision", decision).add("comment", "private-demo").build();
+-            var decided = call(admin, path + "/decision", body, 200).asJsonObject();
+-            call(admin, path + "/decision", body, 409);
+-            var timeline = await(owner, path + "/audit", id, 3);
+-            assertEquals(timeline, await(admin, path + "/audit", id, 3));
+-            var last = timeline.getJsonObject(2);
+-            assertEquals(decision.equals("APPROVE") ? "APPROVED" : "REJECTED", last.getString("action"));
+-            assertEquals("admin", last.getJsonObject("actor").getString("username"));
+-            assertFalse(timeline.toString().contains("private-demo"));
+-            assertFalse(timeline.toString().contains("passwordHash"));
+-            assertTrue(Math.abs(java.time.Duration.between(Instant.parse(last.getString("createdAt")),
+-                    Instant.parse(decided.getJsonObject("approval").getString("createdAt"))).toMillis()) <= 1);
+-            var message = await(owner, "/notifications", id, 1).getJsonObject(0);
+-            assertFalse(message.getBoolean("read"));
+-            assertTrue(message.getString("message").contains(decision.equals("APPROVE") ? "通过" : "驳回"));
+-            String read = "/notifications/" + message.getInt("id") + "/read";
+-            call(other, read, JsonValue.EMPTY_JSON_OBJECT, 404);
+-            call(admin, read, JsonValue.EMPTY_JSON_OBJECT, 404);
+-            assertTrue(call(other, "/notifications", null, 200).asJsonArray().stream()
+-                    .noneMatch(n -> n.asJsonObject().getInt("ticketId") == id));
+-            call(owner, read, JsonValue.EMPTY_JSON_OBJECT, 204);
+-            call(owner, read, JsonValue.EMPTY_JSON_OBJECT, 204);
+-            assertTrue(await(owner, "/notifications", id, 1).getJsonObject(0).getBoolean("read"));
+-            System.out.printf("ticket=%d mode=%s decision=%s audit=3 inbox=ok ownership=ok%n",
+-                    id, ticket.getString("aiMode"), decision);
++        var ticket = call(owner, "/tickets", Json.createObjectBuilder()
++                .add("title", "VPN demo").add("description", "Fictional connection issue").build(), 201)
++                .asJsonObject();
++        long id = ticket.getJsonNumber("id").longValue();
++        String path = "/tickets/" + id;
++        assertEquals(System.getProperty("smartticket.expectedMode", "MOCK"), ticket.getString("aiMode"));
++        assertEquals("PENDING_APPROVAL", ticket.getString("status"));
++        var stored = call(owner, path, null, 200).asJsonObject();
++        for (String key : new String[]{"aiMode", "category", "priority", "riskLevel", "summary", "suggestion"}) {
++            assertFalse(stored.getString(key).isBlank());
++            assertEquals(ticket.getString(key), stored.getString(key));
+         }
++        other.error(path + "/audit", null, 404, "TICKET_NOT_FOUND");
++        var submitted = await(admin, path + "/audit", id, 2);
++        assertEquals("TICKET_SUBMITTED", submitted.getJsonObject(0).getString("action"));
++        assertEquals(ticket.getString("aiMode").equals("FALLBACK") ? "AI_FALLBACK" : "AI_ASSESSED",
++                submitted.getJsonObject(1).getString("action"));
++        var pending = await(admin, "/notifications", id, 1).getJsonObject(0);
++        assertFalse(pending.getBoolean("read"));
++        call(owner, "/notifications/" + pending.getInt("id") + "/read", JsonValue.EMPTY_JSON_OBJECT, 404);
++        var body = Json.createObjectBuilder().add("decision", decision).add("comment", "private-demo").build();
++        var decided = call(admin, path + "/decision", body, 200).asJsonObject();
++        admin.error(path + "/decision", body, 409, "INVALID_TICKET_STATE");
++        String expected = decision.equals("APPROVE") ? "APPROVED" : "REJECTED";
++        assertEquals(expected, decided.getString("status"));
++        var detail = call(owner, path, null, 200).asJsonObject();
++        assertEquals(expected, detail.getString("status"));
++        assertEquals(decision, detail.getJsonObject("approval").getString("decision"));
++        var timeline = await(owner, path + "/audit", id, 3);
++        assertEquals(timeline, await(admin, path + "/audit", id, 3));
++        var last = timeline.getJsonObject(2);
++        assertEquals(expected, last.getString("action"));
++        assertEquals("admin", last.getJsonObject("actor").getString("username"));
++        assertFalse(timeline.toString().contains("private-demo"));
++        assertFalse(timeline.toString().contains("passwordHash"));
++        assertTrue(Math.abs(java.time.Duration.between(Instant.parse(last.getString("createdAt")),
++                Instant.parse(decided.getJsonObject("approval").getString("createdAt"))).toMillis()) <= 1);
++        var message = await(owner, "/notifications", id, 1).getJsonObject(0);
++        assertFalse(message.getBoolean("read"));
++        assertTrue(message.getString("message").contains(decision.equals("APPROVE") ? "通过" : "驳回"));
++        String read = "/notifications/" + message.getInt("id") + "/read";
++        other.error(read, JsonValue.EMPTY_JSON_OBJECT, 404, "NOTIFICATION_NOT_FOUND");
++        admin.error(read, JsonValue.EMPTY_JSON_OBJECT, 404, "NOTIFICATION_NOT_FOUND");
++        assertTrue(call(other, "/notifications", null, 200).asJsonArray().stream()
++                .noneMatch(n -> n.asJsonObject().getInt("ticketId") == id));
++        assertFalse(await(owner, "/notifications", id, 1).getJsonObject(0).getBoolean("read"));
++        call(owner, read, JsonValue.EMPTY_JSON_OBJECT, 204);
++        call(owner, read, JsonValue.EMPTY_JSON_OBJECT, 204);
++        assertTrue(await(owner, "/notifications", id, 1).getJsonObject(0).getBoolean("read"));
++        System.out.printf("ticket=%d mode=%s decision=%s audit=3 inbox=ok ownership=ok%n",
++                id, ticket.getString("aiMode"), decision);
+     }
+ }
+diff --git a/src/test/java/com/cst3492/ticket/audit/AuditServiceTest.java b/src/test/java/com/cst3492/ticket/audit/AuditServiceTest.java
+new file mode 100644
+index 0000000..73744fd
+--- /dev/null
++++ b/src/test/java/com/cst3492/ticket/audit/AuditServiceTest.java
+@@ -0,0 +1,42 @@
++package com.cst3492.ticket.audit;
++
++import com.cst3492.ticket.auth.Role;
++import com.cst3492.ticket.auth.SessionUser;
++import com.cst3492.ticket.auth.User;
++import com.cst3492.ticket.common.ApiException;
++import com.cst3492.ticket.ticket.Ticket;
++import jakarta.persistence.EntityManager;
++import jakarta.ws.rs.core.Response;
++import org.junit.jupiter.api.extension.ExtendWith;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.ValueSource;
++import org.mockito.InjectMocks;
++import org.mockito.Mock;
++import org.mockito.junit.jupiter.MockitoExtension;
++
++import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.Mockito.*;
++
++@ExtendWith(MockitoExtension.class)
++class AuditServiceTest {
++    @Mock EntityManager em;
++    @InjectMocks AuditService service;
++
++    @ParameterizedTest
++    @ValueSource(booleans = {false, true})
++    void missingAndForeignTicketsAreIndistinguishable(boolean exists) {
++        if (exists) {
++            var ticket = mock(Ticket.class);
++            var owner = mock(User.class);
++            when(em.find(Ticket.class, 42L)).thenReturn(ticket);
++            when(ticket.getSubmittedBy()).thenReturn(owner);
++            when(owner.getId()).thenReturn(2L);
++        }
++        var actor = new SessionUser(1L, "employee", "Demo", Role.EMPLOYEE);
++        var error = assertThrows(ApiException.class, () -> service.timeline(actor, 42L));
++        assertEquals(Response.Status.NOT_FOUND, error.getStatus());
++        assertEquals("TICKET_NOT_FOUND", error.getCode());
++        verify(em).find(Ticket.class, 42L);
++        verifyNoMoreInteractions(em);
++    }
++}

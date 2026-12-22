@@ -1,0 +1,225 @@
+﻿[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------------< com.cst3492:smart-ticket >----------------------
+[INFO] Building SmartTicket 0.1.0-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ war ]---------------------------------
+[INFO] Loaded 24991 auto-discovered prefixes for remote repository central (prefixes-central.txt)
+[INFO] Loaded 64 auto-discovered prefixes for remote repository apache.snapshots (prefixes-apache.snapshots.txt)
+[INFO] 
+[INFO] --- clean:3.5.0:clean (default-clean) @ smart-ticket ---
+[INFO] Deleting D:\PersonalFiles\JavaFinal\smart-ticket\target
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ smart-ticket ---
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ smart-ticket ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 58 source files with javac [debug release 17] to target\classes
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ smart-ticket ---
+[INFO] skip non existing resourceDirectory D:\PersonalFiles\JavaFinal\smart-ticket\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ smart-ticket ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 12 source files with javac [debug release 17] to target\test-classes
+[INFO] 
+[INFO] --- surefire:3.5.2:test (default-test) @ smart-ticket ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.cst3492.ticket.ai.AiAssessmentServiceTest
+12月 22, 2026 3:50:54 下午 com.cst3492.ticket.ai.OpenAiCompatibleProvider assess
+警告: AI provider HTTP 429
+12月 22, 2026 3:50:54 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:54 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: NullPointerException
+12月 22, 2026 3:50:55 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: JsonParsingException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: NullPointerException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IllegalArgumentException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IllegalArgumentException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IllegalArgumentException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IllegalArgumentException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: NullPointerException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IllegalArgumentException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: ClassCastException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: JsonParsingException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: ClassCastException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IllegalArgumentException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.OpenAiCompatibleProvider assess
+警告: AI provider HTTP 503
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+12月 22, 2026 3:50:57 下午 com.cst3492.ticket.ai.DefaultAiAssessmentService assess
+警告: AI provider failure: IOException
+[INFO] Tests run: 54, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.982 s -- in com.cst3492.ticket.ai.AiAssessmentServiceTest
+[INFO] Running com.cst3492.ticket.audit.AuditServiceTest
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.091 s -- in com.cst3492.ticket.audit.AuditServiceTest
+[INFO] Running com.cst3492.ticket.auth.AuthServiceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.157 s -- in com.cst3492.ticket.auth.AuthServiceTest
+[INFO] Running com.cst3492.ticket.auth.PasswordHasherTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.917 s -- in com.cst3492.ticket.auth.PasswordHasherTest
+[INFO] Running com.cst3492.ticket.HealthResourceTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.011 s -- in com.cst3492.ticket.HealthResourceTest
+[INFO] Running com.cst3492.ticket.notification.NotificationServiceTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.191 s -- in com.cst3492.ticket.notification.NotificationServiceTest
+[INFO] Running com.cst3492.ticket.ticket.TicketPolicyTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.023 s -- in com.cst3492.ticket.ticket.TicketPolicyTest
+[INFO] Running com.cst3492.ticket.ticket.TicketServiceTest
+12月 22, 2026 3:51:02 下午 com.cst3492.ticket.ticket.TicketService resolveAssessment
+警告: AI assessment is incomplete; using fallback assessment.
+12月 22, 2026 3:51:02 下午 com.cst3492.ticket.ticket.TicketService resolveAssessment
+警告: AI assessment is incomplete; using fallback assessment.
+12月 22, 2026 3:51:02 下午 com.cst3492.ticket.ticket.TicketService resolveAssessment
+警告: AI assessment service is not installed; using fallback assessment.
+12月 22, 2026 3:51:02 下午 com.cst3492.ticket.ticket.TicketService lambda$publishSubmitted$0
+警告: TicketSubmittedEvent observer failed for ticket 42
+java.lang.IllegalStateException: simulated observer failure
+	at com.cst3492.ticket.ticket.TicketServiceTest.failedAsyncObserverDoesNotChangeCommittedResult(TicketServiceTest.java:243)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:767)
+	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:156)
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:147)
+	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:86)
+	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(InterceptingExecutableInvoker.java:103)
+	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.lambda$invoke$0(InterceptingExecutableInvoker.java:93)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45)
+	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37)
+	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:92)
+	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:86)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$8(TestMethodTestDescriptor.java:217)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:213)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:138)
+	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:68)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:156)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:146)
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:144)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:143)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:100)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:160)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:146)
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:144)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:143)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:100)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:160)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:146)
+	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:144)
+	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:143)
+	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:100)
+	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
+	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:198)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:169)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:93)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:58)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:141)
+	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:57)
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:103)
+	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:85)
+	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+	at org.apache.maven.surefire.junitplatform.LazyLauncher.execute(LazyLauncher.java:56)
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.execute(JUnitPlatformProvider.java:184)
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invokeAllTests(JUnitPlatformProvider.java:148)
+	at org.apache.maven.surefire.junitplatform.JUnitPlatformProvider.invoke(JUnitPlatformProvider.java:122)
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385)
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162)
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507)
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495)
+
+12月 22, 2026 3:51:02 下午 com.cst3492.ticket.ticket.TicketService resolveAssessment
+警告: AI assessment failed; using fallback assessment.
+12月 22, 2026 3:51:02 下午 com.cst3492.ticket.ticket.TicketService resolveAssessment
+警告: AI assessment failed; using fallback assessment.
+12月 22, 2026 3:51:02 下午 com.cst3492.ticket.ticket.TicketService resolveAssessment
+警告: AI assessment service is not installed; using fallback assessment.
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.464 s -- in com.cst3492.ticket.ticket.TicketServiceTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 77, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- war:3.4.0:war (default-war) @ smart-ticket ---
+[INFO] Packaging webapp
+[INFO] Assembling webapp [smart-ticket] in [D:\PersonalFiles\JavaFinal\smart-ticket\target\smart-ticket]
+[INFO] Processing war project
+[INFO] Copying webapp resources [D:\PersonalFiles\JavaFinal\smart-ticket\src\main\webapp]
+[INFO] Building war: D:\PersonalFiles\JavaFinal\smart-ticket\target\smart-ticket.war
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  21.391 s
+[INFO] Finished at: 2026-12-22T15:51:05+08:00
+[INFO] ------------------------------------------------------------------------
