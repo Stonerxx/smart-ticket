@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # =====================================================================
 # SmartTicket 应用镜像（多阶段构建）
 #
@@ -37,24 +36,25 @@ RUN mvn -B -ntp dependency:copy \
 # ---------- 阶段 2：WildFly 31 运行时 ----------
 # quay.io/wildfly/wildfly 的版本 tag 带 JDK 后缀（如 31.0.1.Final-jdk17），
 # 这里固定 jdk17 版本，与项目的 Java 17 基线一致。
+# 该镜像（CentOS 7 基座）已自带 curl，HEALTHCHECK 直接使用，无需额外安装。
 FROM quay.io/wildfly/wildfly:31.0.1.Final-jdk17
-
-# 安装 curl，供 HEALTHCHECK 调用应用健康检查端点 /api/health。
-USER root
-RUN microdnf install -y curl && microdnf clean all
-USER jboss
 
 # 注册 PostgreSQL JDBC 驱动模块。
 # 该步骤不依赖任何环境变量，可以在构建期固化进镜像：
 #   module add 是 jboss-cli 的离线命令，不需要先启动服务器。
 COPY --from=build /tmp/drivers/postgresql-42.7.4.jar /tmp/postgresql-jdbc.jar
-RUN /opt/jboss/wildfly/bin/jboss-cli.sh --command \
-      "module add --name=com.postgresql --resources=/tmp/postgresql-jdbc.jar --dependencies=javax.api,javax.transaction.api" \
-    && rm -f /tmp/postgresql-jdbc.jar
+# module add 会把驱动复制进模块目录；源 jar 因属主为 root 无法被 jboss 用户
+# 从 /tmp 删除，但留在镜像里无害（约 1MB），故不执行 rm。
+RUN /opt/jboss/wildfly/bin/jboss-cli.sh \
+      --command="module add --name=com.postgresql --resources=/tmp/postgresql-jdbc.jar --dependencies=javax.api,javax.transaction.api"
 
 # 部署应用 WAR（jboss-web.xml 声明根上下文 /，访问 http://localhost:8080/）。
+# WAR 放到 extra 目录（构建时 root 写入，运行时只读）；
+# entrypoint 会在数据源就绪后以 jboss 用户 cp 进 deployments。
+# 不能直接 COPY 进 deployments：root 属主的 WAR 会导致运行时
+# 部署扫描器（jboss 用户）无法创建/清理旁边的标记文件。
 COPY --from=build /workspace/target/smart-ticket.war \
-     /opt/jboss/wildfly/standalone/deployments/smart-ticket.war
+     /opt/jboss/wildfly/extra/smart-ticket.war
 
 # 数据源配置资产：
 #   - CLI 模板：含 @@JDBC_URL@@ / @@DB_USER@@ / @@DB_PASS@@ 占位符，
