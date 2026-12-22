@@ -1,0 +1,51 @@
+# =====================================================================
+# SmartTicket 本地/演示环境：应用（WildFly 31 + WAR）+ PostgreSQL 16
+#
+# 使用方式（首次需先创建本地环境文件，.env 已被 gitignore，禁止提交）：
+#   cp .env.example .env
+#   docker compose up --build
+#
+# 应用就绪后访问 http://localhost:8080/
+# 健康检查：curl http://localhost:8080/api/health
+# 验证数据持久化：docker compose down && docker compose up -d（不带 -v，保留卷）
+# =====================================================================
+services:
+  # PostgreSQL 16：最终持久化数据库
+  postgres:
+    image: postgres:16
+    # .env 提供 POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD
+    env_file: .env
+    volumes:
+      # 命名卷：数据不随容器重建丢失；只有 compose down -v 才会清空
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # $$ 是 compose 对 $ 的转义，实际在容器内执行：
+      # pg_isready -U $POSTGRES_USER -d $POSTGRES_DB
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # WildFly 31 应用容器（由仓库根目录 Dockerfile 构建）
+  app:
+    build: .
+    image: smart-ticket:local
+    # .env 同时提供 SMARTTICKET_AI_* 与 POSTGRES_* 给应用进程
+    env_file: .env
+    environment:
+      # compose 内部网络中数据库服务的主机名与端口；
+      # entrypoint.sh 会用这些值渲染数据源连接串。
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    ports:
+      - "8080:8080"
+    depends_on:
+      # 等待 PostgreSQL 健康后再启动应用，
+      # 避免 JPA 建表时数据库尚未就绪。
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,13 @@
+# =====================================================================
+# 本地开发用：H2 内存数据源 SmartTicketDS（无需 Docker）
+# 用法（WildFly 31 本机运行、尚未部署 WAR 时）：
+#   /path/to/wildfly/bin/jboss-cli.sh --connect --file=docker/configure-datasource-h2.cli
+# 注意：
+#   - WildFly 默认配置已内置 h2 驱动（driver-name=h2），无需再注册模块；
+#   - 必须在部署 WAR 之前执行，否则 JPA 部署阶段找不到数据源会失败；
+#   - 内存库重启即清空；脚本重复执行会因数据源已存在而报错，属正常现象。
+# =====================================================================
+echo Adding H2 in-memory datasource SmartTicketDS
+data-source add --name=SmartTicketDS --jndi-name=java:jboss/datasources/SmartTicketDS --driver-name=h2 --connection-url=jdbc:h2:mem:smartticket;DB_CLOSE_DELAY=-1 --user-name=sa --password=sa --min-pool-size=1 --max-pool-size=10
+echo Testing connection
+/subsystem=datasources/data-source=SmartTicketDS:test-connection-in-datasource
