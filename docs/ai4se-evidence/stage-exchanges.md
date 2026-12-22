@@ -63,7 +63,7 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 3. **Prompt (condensed, 2026-12-21, Lei Kai / OpenAI Codex).** "Implement audit and in-app notifications: entities, CDI asynchronous observers, three REST endpoints, ownership/idempotency checks, failure handling and tests."
    **AI contribution.** Audit/notification modules, asynchronous observers, resources, and tests.
    **Team decision.** Adopted async events after commit with `REQUIRES_NEW` observers. Audit details use fixed text and notifications contain only ticket ID/status wording, not ticket text or approval comments. Administrators get a notification on submission; the submitter gets one on the decision. Observer failure is logged and must not roll back the business transaction.
-   **Check / evidence.** 75-test `mvn verify`; WildFly/H2 integration test; browser checks. Source under `src/main/java/com/cst3492/ticket/{audit,notification}`; `docs/async-verification.md`; commit `cb65ce4`.
+**Check / evidence.** `mvn verify` (77 tests after the later test work package); WildFly/H2 integration test; browser checks. Source under `src/main/java/com/cst3492/ticket/{audit,notification}`; `docs/async-verification.md`; commit `cb65ce4`.
 
 4. **Prompt (condensed, 2026-12-20, Pang Leming's SPA work package).** The frontend was implemented as a same-origin SPA covering login, employee submission/tracking, admin review, audit and notifications, with loading/empty/error states and responsive styling.
    **Team decision.** Kept the no-build native ES-module design. The frontend initially included an automatic mock fallback for not-yet-implemented audit/notification endpoints; after the real endpoints were available, the team **rejected** that fallback in PR #12 and removed it. Errors now surface with retry instead of displaying demo data.
@@ -72,13 +72,13 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 5. **Prompt (excerpt, translated, 2026-12-21).** "Front end: please look at whether it can be polished. There seem to be many unimportant words; also the notification red dot seems abnormal."
    **AI contribution.** Trimmed course labels and explanatory/technical filler from login, workbench, ticket, admin and notification screens while preserving AI-review, status, validation and error messages. Diagnosed the badge bug: `.badge { display: inline-flex }` overrode the HTML `hidden` attribute, so the old count stayed visible. Added `[hidden] { display: none !important; }` and clear the count text at zero.
    **Team decision.** Adopted as PR #13 (`1eb6b7e`, open for review at the time of writing). Verified with WildFly + Playwright: no unread → `display:none`, count empty; one unread → `1`; mark-read → hidden/empty; no uncaught JS errors.
-   **Check / evidence.** PR #13; `src/main/webapp/app/styles/app.css`, `app/components/layout.js`, views; `docs/ai-usage-log.md` (frontend polish row added on the PR #13 branch; pending merge at the time of writing); screenshots.
+   **Check / evidence.** PR #13, merged as `e1db11a`; `src/main/webapp/app/styles/app.css`, `app/components/layout.js`, views; `docs/ai-usage-log.md`; screenshots.
 
 **Follow-up instructions incorporated during implementation.**
 
 - After the PR #9 review: "Add an employee-role check before calling AI; require complete LLM/MOCK results; do not log provider messages or stack traces; use the persisted approval's comment and createdAt for the decision event." All adopted with regression tests; squash merge `956b241`.
 - After AI review: "Improve negation/fault-context fallback rules; redact title and description before any external call." Adopted; 73 tests at that stage. Commit `4ae8100`.
-- After async review: "Remove frontend automatic mock fallback for audit/notifications; keep error/retry behavior." Adopted; final test count 75. Commit `cb65ce4`.
+- After async review: "Remove frontend automatic mock fallback for audit/notifications; keep error/retry behavior." Adopted; the test count was 75 at that point and 77 after the later REST Assured test work. Commit `cb65ce4`.
 
 ---
 
@@ -90,15 +90,17 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 
 1. **Prompt (condensed, 2026-12-20).** "Create a local HTTP test stub and tests for timeout, malformed JSON, missing/invalid fields, enum errors, over-length fields, HTTP errors and interruption; add a separate opt-in live-provider test and document how to run it."
    **AI output.** `AiAssessmentServiceTest`, `LiveAiIT`, HTTP stub; test cases and documentation. Some generated tests were kept only after assertions matched the actual required behavior.
-   **Team check.** `mvn verify`; 75 tests at final merge; live output recorded without raw model text/keys.
+   **Team check.** `mvn verify`; 77 tests at final merge; the team's test record reports six REST Assured API tests passing in both MOCK and missing-key FALLBACK deployments; live output recorded without raw model text/keys. See `docs/testing.md`.
 
 2. **Prompt (condensed, 2026-12-21).** "Review the audit/notification implementation and remove automatic frontend mocks; verify permissions, idempotent read, error handling and browser behavior."
    **AI output.** PR review recommendations and the verification findings recorded in PR #12 review and `docs/async-verification.md`. The team ran the full WildFly/H2 flow and cross-user checks.
-   **Team decision.** Accepted core functionality. The reviewer additionally diagnosed that the new opt-in integration test's default Java HTTP client request timing on JDK 17 needs `HttpClient.Version.HTTP_1_1`; this is left with #5 as a test-harness follow-up, not hidden as a product failure.
+   **Team decision.** Accepted core functionality. The reviewer diagnosed a JDK 17 HTTP-client timing problem in the then-current opt-in integration test. The later test work package (#15, `93717fd`) replaced that harness with REST Assured and a separate `api-it` Maven profile; `docs/testing.md` records the resulting API tests passing in both AI modes.
 
 3. **Review of PR #11 (AI integration).** The reviewer checked the AI code, tests, live-call evidence and redaction; ran 73 unit tests, deployed to WildFly and submitted a ticket through a local OpenAI-compatible stub. At review time the recorded real external call preceded the redaction revision; on 2026-12-22 the post-redaction `LiveAiIT` returned `LLM` (summary length 51, suggestion length 105), and a full WildFly `/api/tickets` call returned `aiMode=LLM` with `aiModel=DeepSeek-V4.1-Flash`. The follow-up is therefore verified.
 
-4. **Review of PR #13 (UI copy/badge).** The reviewer's Playwright check confirmed the hidden-badge fix and the copy review; see Stage 3 item 5. The PR remained open at the time of writing.
+4. **Review of PR #13 (UI copy/badge).** The reviewer's Playwright check confirmed the hidden-badge fix and the copy review; see Stage 3 item 5. The change was merged as `e1db11a`.
+
+5. **Review of PR #16 (containerization).** The reviewer identified that the datasource scripts used the non-existent `test-connection-in-datasource` operation, which would stop the entrypoint before WAR deployment, and that the README misdescribed H2 as persistent. The author changed both scripts to `test-connection-in-pool`, corrected the documentation, added an explicit PostgreSQL environment whitelist and cleaned the temporary CLI file. The reviewer re-ran the H2 script successfully on WildFly 31.0.1.Final and later exercised the Docker Compose + PostgreSQL stack; see `docs/report/SmartTicket_Final_Report.md` Section 5.4 and `docs/container-verification.md`. Merged as `954fff8`.
 
 **Follow-up instructions rejected / revised.** The team rejected showing mock audit/notification data when the real endpoints returned errors, rejected trusting model-supplied `aiMode`/`aiModel`, and rejected claiming containerized or CI results before verification. The AI output was not accepted as proof by itself: build output, tests, HTTP-stub evidence and browser checks were required.
 
@@ -112,25 +114,26 @@ Tools: DeepSeek Harness (deepseek-flash) and OpenAI Codex (GPT-6). The external 
 
 1. **User instruction (excerpt, translated, 2026-12-21).** "Let's write the documentation first; Pang still needs quite a while."
    **AI contribution.** This draft of the English report, its figures (captured from the polished SPA), the stage-based evidence structure and a gap checklist.
-   **Team decision.** Draft created on `docs/final-report`; all unconfirmed facts are bracketed placeholders or marked pending. Team members must review before submission.
+   **Team decision.** Draft created on `docs/final-report`; all unconfirmed facts are bracketed placeholders. Team members must review before submission.
 
 2. **User instruction (excerpt, translated, 2026-12-21).** "Use placeholders for the information that is not filled in yet."
-   **AI action.** Team particulars, containerization results and the final packaging commit ID were left as `[TO CONFIRM]`, **pending**, or `[TO BE ADDED]`; no personal data or unverified results were invented.
+   **AI action.** Team particulars and the final packaging commit ID were left as `[TO CONFIRM]` or `[TO BE ADDED]`; no personal data or unverified results were invented.
 
-**Checks and evidence.** The draft was compared with the assignment PDF's required report order. Numerical claims (75 tests, 10 API paths, 54 AI tests) came from build output and repository inspection. All screenshot figures came from a browser run with no page errors. `docs/report/SmartTicket_Final_Report.md`; `docs/report/images/*.png`; `docs/ai-usage-log.md`; this file. First delivery-stage commit: `ac6b3d1`.
+3. **Integration close-out (2026-12-22).** The documentation branch was rebased onto `954fff8`; the report was updated with 77 unit tests, six REST Assured API tests, the merged frontend polish (`e1db11a`), the test work (`93717fd`) and the verified Compose/PostgreSQL stack (`954fff8`). Docker verification was performed on the final merged code using a throwaway Compose project with mock AI settings; see `docs/container-verification.md`.
+
+**Checks and evidence.** The draft was compared with the assignment PDF's required report order. Numerical claims (77 tests, 10 API paths, 54 AI tests) came from build output and repository inspection. All screenshot figures came from a browser run with no page errors. `docs/report/SmartTicket_Final_Report.md`; `docs/report/images/*.png`; `docs/ai-usage-log.md`; this file. First delivery-stage commit after the rebase: `0c65b0d`.
 
 **Pending before submission.**
 
 - Fill `[TO CONFIRM]` team particulars (full name as registered, matriculation numbers, e-mail, phone) and add other particulars if required.
-- Insert final containerization/PostgreSQL evidence from #7 (or omit that highlight only if the team decides to present three completed highlights; do not claim it as verified).
-- Add the final packaging commit ID (the draft delivery commit is `ac6b3d1`) and its `git show` evidence when packaging is complete.
+- Add the final packaging commit ID (the rebased delivery draft is `0c65b0d`) and its `git show` evidence when packaging is complete.
 - Ask Pang Leming to confirm whether any AI tools were used for the SPA, deployment or CI work and, if so, record them in `docs/ai-usage-log.md`. No such entry exists yet; the record must not invent one.
-- Fix/document the JDK 17 HTTP-client setting in `AuditNotificationIT` and finish the test work package.
+- Fill in the final PDF/slides, team details and the final packaging ZIP after team review.
 
 ---
 
 ## Open log items (not yet answered)
 
 1. **Frontend/deployment AI usage.** `docs/ai-usage-log.md` currently contains entries recorded by Sun Mingkun and Lei Kai only. Pang Leming's SPA and deployment ownership should be checked for actual AI usage and, if used, recorded by him. Absence from the current log is not evidence that AI was unused.
-2. **Final packaging commit.** The first delivery-stage commit is `ac6b3d1` (report, figures and stage log). Add the final packaging commit and its `git show` output after team review.
+2. **Final packaging commit.** The first delivery-stage commit after rebasing is `0c65b0d` (report, figures and stage log). Add the final packaging commit and its `git show` output after team review.
 3. **Live LLM re-check (resolved 2026-12-22).** After the redaction revision, `LiveAiIT` returned `LLM` and the full WildFly `/api/tickets` path returned `aiMode=LLM`, `aiModel=DeepSeek-V4.1-Flash`; evidence is in `docs/ai-live-evidence.md`.

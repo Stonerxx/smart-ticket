@@ -6,9 +6,9 @@ Academic Year 2026–2027, Semester 1
 
 **Team:** Sun Mingkun (孙铭坤), Lei Kai (雷凯), Pang Leming (庞乐鸣)  
 **Repository:** <https://github.com/Stonerxx/smart-ticket>  
-**Draft version:** 0.1 — 21 December 2026
+**Draft version:** 0.2 — 22 December 2026
 
-> **Draft note.** This is a working draft for team review, not the submission version. It is based on the merged `main` implementation at commit `cb65ce4` and the frontend polish reviewed in PR #13. Bracketed team particulars, the containerization/PostgreSQL section, the delivery-stage AI4SE entry and final commit references must be completed before submission. Anything marked **pending** is not claimed as implemented.
+> **Draft note.** This is a working draft for team review, not the submission version. It is based on the merged `main` implementation at commit `954fff8` (after PRs #1, #9–#13, #15 and #16). Bracketed team particulars, the final slides, final packaging commit and the final delivery-stage AI4SE entry must be completed before submission.
 
 ## Contents
 
@@ -32,7 +32,7 @@ Academic Year 2026–2027, Semester 1
 | Course | CST3492 Java Enterprise Application Development |
 | Assessment | Assignment B (Final Project), Academic Year 2026–2027, Semester 1 |
 | Source repository | <https://github.com/Stonerxx/smart-ticket> |
-| Report date | 21 December 2026 (draft) |
+| Report date | 22 December 2026 (draft) |
 
 | Role in the project | Full name | Matriculation No. | Email | Contact number |
 | --- | --- | --- | --- | --- |
@@ -59,13 +59,13 @@ The team's main creative choices are:
 | --- | --- | --- |
 | Sun Mingkun | Requirements and scope; architecture and API contract; authentication, ticket and approval backend; OpenAPI; integration and final report; branch integration | Backend core, OpenAPI/Swagger, API design, release integration |
 | Lei Kai | AI provider, redaction, structured validation and fallback; asynchronous audit and notifications; test system; AI4SE records | AI/audit/notification modules, test suite, verification records |
-| Pang Leming | Same-origin SPA; frontend interaction; Docker, Compose and PostgreSQL; deployment documentation; CI/CD sprint if time permits | Login, employee/admin views, audit/notification UI; containerized environment (pending) |
+| Pang Leming | Same-origin SPA; frontend interaction; Docker, Compose and PostgreSQL; deployment documentation; CI/CD sprint if time permits | Login, employee/admin views, audit/notification UI, Dockerfile, Compose stack and deployment guide |
 
 The team used a shared GitHub repository with short-lived feature branches (`feat/smk-*`, `feat/lk-*`, `feat/plm-*`, `fix/*`). Work was tracked with GitHub issues #1–#8, covering architecture, backend, AI, async processing, testing, frontend, deployment and delivery. Each merge into `main` required a pull request and at least one teammate approval; interface, entity, event or contract changes had to update the corresponding architecture/OpenAPI document first. Pull requests and review comments are retained in the repository history. Important working agreements and the definition of done are recorded in `docs/team.md` and `README.md`.
 
 ### 1.4 Status at the time of this draft
 
-The core application is merged into `main`: session authentication, ticket submission and approval, AI assessment with mock/fallback, audit and notifications, the SPA, OpenAPI/Swagger and automated tests. Two follow-ups are still in progress: the deployment work package (#7: Docker, Compose/PostgreSQL and any CI) and the final test/delivery work packages (#5 and #8). This report therefore distinguishes verified behaviour from pending work; it must be updated before submission.
+The complete feature set is merged into `main` at commit `954fff8`: session authentication, ticket submission and approval, AI assessment with mock/fallback, audit and notifications, the SPA, OpenAPI/Swagger, automated unit and API tests, and containerization with WildFly 31 and PostgreSQL 16. The Compose stack was exercised locally on 22 December 2026 (build, healthy services, full employee/admin flow, persistence across `down`/`up`, and an app restart reusing its configured datasource). The remaining work is delivery only: filling team particulars, final slides, final report PDF, rehearsal and packaging. CI/CD remains optional and was not implemented in this MVP.
 
 ---
 
@@ -98,8 +98,9 @@ Access-control checks are enforced by the server, not only hidden in the interfa
 | In-app notifications | Every administrator is notified of a new pending ticket; the submitter is notified of the decision; per-user list; idempotent “mark read”; owner-only access | `NotificationService`, `Notification`, `NotificationResource` |
 | Same-origin SPA | Login, employee workbench, my tickets, ticket detail, administrator queue, approval panel, audit timeline, notification centre, loading/empty/error states, responsive CSS | `src/main/webapp/app/`, Figures 1–6 |
 | API documentation | OpenAPI 3.0.3 contract (10 paths) and a bundled Swagger UI 5.36.0; examples, error responses and session-cookie security scheme | `src/main/webapp/openapi.yaml`, `src/main/webapp/swagger-ui/`, Figure 7 |
+| Containerized deployment | Multi-stage Dockerfile (Maven build → WildFly 31 runtime), `compose.yaml` with the app and PostgreSQL 16, named volume, health checks, and an entrypoint that registers the datasource before deploying the WAR | `Dockerfile`, `compose.yaml`, `docker/`, Section 5.4 |
 | Operations | Health endpoint `/api/health`; environment-based AI configuration; H2 datasource verified on WildFly 31; Maven WAR packaging | `HealthResource`, `.env.example`, `README.md` |
-| Automated verification | 75 JUnit tests in the default Maven build; opt-in deployed-instance integration test; opt-in live-provider test; browser checks during review | `src/test/java/`, Section 7.2 |
+| Automated verification | 77 unit/service tests in the default Maven build; 6 REST Assured API tests under the `api-it` profile against a deployed instance; opt-in live-provider test; browser checks during review | `src/test/java/`, `docs/testing.md`, Section 7.2 |
 
 ### 2.3 Ticket lifecycle
 
@@ -116,22 +117,37 @@ A newly submitted ticket is stored directly as `PENDING_APPROVAL` after its AI a
 
 ### 2.4 Deliberate scope boundaries
 
-The following are not implemented and are explicitly outside this one-week MVP: multi-level approval, attachments, withdrawal or resubmission, organisation-directory integration, e-mail/SMS/push channels, microservice decomposition, JMS, distributed transaction coordination, a full observability stack and a retry/outbox system for asynchronous events. CI/CD was treated as an optional sprint item. Containerized deployment is **pending** and is not claimed as complete in this draft.
+The following are not implemented and are explicitly outside this one-week MVP: multi-level approval, attachments, withdrawal or resubmission, organisation-directory integration, e-mail/SMS/push channels, microservice decomposition, JMS, distributed transaction coordination, a full observability stack and a retry/outbox system for asynchronous events. CI/CD was treated as an optional sprint item and was not implemented. Containerized deployment is implemented and verified (Section 5.4).
 
 ---
 
 ## 3. User Manual, Deployment and Configuration
 
-The user interface is in Chinese; this manual and the captions are in English. The figures show the polished interface reviewed in PR #13.
+The user interface is in Chinese; this manual and the captions are in English. The figures show the final polished interface.
 
-### 3.1 Prerequisites and local start
+### 3.1 Prerequisites and quick start
 
-Verified local environment:
+Verified environments:
 
 - JDK 17 (Temurin 17.0.20.1 used for the final local checks)
 - Maven 3.9 or newer
 - WildFly 31.0.1.Final (Jakarta EE 10 compatible)
-- H2 for local development/test; PostgreSQL 16 is the intended container environment, **pending verification**
+- Docker Engine 29.10.2 with Docker Compose v2 for the containerized PostgreSQL 16 environment
+- H2 in-memory for local development/test
+
+#### Recommended: Docker Compose (application + PostgreSQL 16)
+
+Copy `.env.example` to `.env`, set a local-only alphanumeric `POSTGRES_PASSWORD`, keep `SMARTTICKET_AI_PROVIDER=mock` for an offline demo (or configure the real AI variables from Section 3.6), then run:
+
+```bash
+docker compose up --build
+```
+
+The application container builds the WAR in a Maven stage, waits for PostgreSQL to become healthy, registers the PostgreSQL datasource on first start, and deploys the WAR. Both services expose health checks and the database uses the named volume `pgdata`. Open <http://localhost:8080/> and use the demo accounts in Section 3.2. `docker compose ps` should show both services healthy. An initial build takes several minutes; subsequent builds reuse Maven and Docker caches.
+
+If `registry-1.docker.io` is not reachable in the local network, configure a Docker registry mirror or proxy, or pre-pull the required base images (`postgres:16`, `maven:3.9-eclipse-temurin-17`, `quay.io/wildfly/wildfly:31.0.1.Final-jdk17`) and tag them with those names before running Compose.
+
+#### Alternative: local WildFly + H2
 
 Build the application and run the default tests:
 
@@ -163,7 +179,7 @@ Copy `target/smart-ticket.war` into `$WILDFLY_HOME/standalone/deployments/`. Wai
 
 On Windows the same commands run from PowerShell (`standalone.bat`, `jboss-cli.bat`, `Copy-Item`). The developer runtime used for the project's local checks is `D:\PersonalFiles\JavaFinal\.tools\wildfly-31.0.1.Final` with `JAVA_HOME=C:\Users\stoner\.jdks\temurin-17`.
 
-H2 is configured as an in-memory database, so stopping WildFly clears tickets, audits and notifications. The three demo accounts are recreated at startup by `StartupDataSeeder`.
+H2 is configured as an in-memory database, so stopping WildFly clears tickets, audits and notifications; the three demo accounts are recreated at startup by `StartupDataSeeder`. Use the Compose + PostgreSQL path when data must survive a restart.
 
 ### 3.2 Demo accounts
 
@@ -184,7 +200,7 @@ These are synthetic course/demo credentials, not production accounts.
 
 ![Figure 1 — SmartTicket login page](images/01-login.png)
 
-*Figure 1 — SmartTicket login page (polished interface reviewed in PR #13).*
+*Figure 1 — SmartTicket login page (final polished interface).*
 
 ![Figure 2 — Employee workbench](images/02-employee-workbench.png)
 
@@ -258,9 +274,16 @@ Real-call safeguards:
 
 The optional real-provider check is described in `README.md`. A fictional VPN ticket was sent to the Tongji AI platform's `DeepSeek-V4.1-Flash` model on 2026-12-20 and returned `LLM`, `IT_SUPPORT`, `MEDIUM`, `LOW` (summary and suggestion lengths 31 and 47). That first call preceded the final redaction revision. After the revision, `LiveAiIT` was run again on 2026-12-22 and returned `LLM`, `IT_SUPPORT`, `MEDIUM`, `LOW` (summary length 51, suggestion length 105). Loading the same `SMARTTICKET_AI_*` variables into the WildFly process and submitting a fictional ticket through `/api/tickets` returned `aiMode=LLM`, `aiModel=DeepSeek-V4.1-Flash` in about 1.7 seconds. The outgoing request was also checked with a local HTTP stub. The evidence is recorded in `docs/ai-live-evidence.md`; the API key is not stored in the repository.
 
-### 3.7 Containerized deployment — pending
+### 3.7 Containerized deployment (verified)
 
-The deployment owner is still implementing the Dockerfile, `compose.yaml` (application + PostgreSQL 16, named volume, health checks and environment-variable wiring) and the clean-environment verification. **No container result is claimed in this draft.** When the deployment work package is merged, this section will include the exact commands, the PostgreSQL datasource configuration, observed health checks and a smoke-test record. The local H2 + WildFly deployment described above is verified today.
+The recommended demonstration environment is the Compose stack described in Section 3.1. Its main pieces are:
+
+- **`Dockerfile`** — a multi-stage build uses `maven:3.9-eclipse-temurin-17` to build the WAR and fetch the PostgreSQL JDBC driver (42.7.4), then uses `quay.io/wildfly/wildfly:31.0.1.Final-jdk17` as the runtime image. The runtime image registers the `com.postgresql` module and includes a `curl` health check against `/api/health`.
+- **`docker/entrypoint.sh`** — validates `POSTGRES_*`, starts WildFly, waits for the management interface, renders the PostgreSQL CLI template and registers `SmartTicketDS` before copying the WAR into `deployments`. On later starts it detects the existing datasource and reuses it. The temporary rendered CLI file (which contains the database password) is deleted after successful configuration.
+- **`compose.yaml`** — starts `app` and `postgres:16`. PostgreSQL uses the named volume `pgdata` and a `pg_isready` health check; the app depends on PostgreSQL being healthy, maps port 8080, and receives its environment from `.env`. The database service is given only `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`, not the AI key.
+- **`.env.example`** — documents the PostgreSQL settings and the optional AI settings. Copy it to the git-ignored `.env`; use a local-only, alphanumeric `POSTGRES_PASSWORD` because the value is rendered into the CLI template via `sed`. The default `SMARTTICKET_AI_PROVIDER=mock` keeps the stack offline.
+
+Verification on 22 December 2026 with Docker Engine 29.10.2 on Windows: the image built successfully; `docker compose` brought up two healthy services; the PostgreSQL-backed employee → administrator flow, audit timeline, notifications, authorization checks and data persistence across `down`/`up` were exercised. A subsequent app restart printed `SmartTicketDS already configured; reusing it.` and retained the already-approved ticket. The test project (`smartticket-review16`) was removed after verification. In this network, Docker Hub was unreachable directly; the required images were pulled through a registry mirror and tagged locally. Other environments may need a proxy or mirror for Docker Hub. The complete record is `docs/container-verification.md`.
 
 ---
 
@@ -280,9 +303,9 @@ SmartTicket is a single-WAR, three-tier Jakarta EE application. It deliberately 
 | Async processing | CDI `Event.fireAsync` + `@ObservesAsync` | Post-commit audit and notification side effects |
 | AI integration | Java 17 `HttpClient`, OpenAI-compatible Chat Completions | Provider selection, redaction, JSON parsing/validation, fallback |
 | Runtime | WildFly 31.0.1.Final, Java 17 | Jakarta EE 10 runtime |
-| Storage | H2 in-memory (verified local/test); PostgreSQL 16 (intended container environment, pending) | Users, tickets, approvals, audit logs, notifications |
+| Storage | H2 in-memory (local/test); PostgreSQL 16 in Docker Compose (verified) | Users, tickets, approvals, audit logs, notifications |
 | Build | Maven WAR project | `target/smart-ticket.war` |
-| Tests | JUnit 5.11.4, Mockito 5.11.0, JDK `HttpServer`, `HttpClient` | Unit/service tests, opt-in integration and live-provider tests |
+| Tests | JUnit 5.11.4, Mockito 5.11.0, REST Assured, JDK `HttpServer`, `HttpClient` | Unit/service tests, REST Assured API tests against a deployed instance, opt-in live-provider test |
 
 ### 4.2 Logical structure
 
@@ -314,7 +337,7 @@ SmartTicket is a single-WAR, three-tier Jakarta EE application. It deliberately 
 │             └────────────────────┬────────────────────┘               │
 └──────────────────────────────────┼────────────────────────────────────┘
                                    ▼
-                 H2 (verified local/test)  ──▶  PostgreSQL 16 (pending)
+                 H2 (local/test)  ──▶  PostgreSQL 16 (Docker Compose, verified)
 ```
 
 ### 4.3 Components and responsibilities
@@ -364,7 +387,7 @@ Five JPA entities are used:
 | `audit_logs` / `AuditLog` | `id`, `ticket_id`, `actor_id`, `action`, `detail`, `created_at` | Many per ticket; index on (`ticket_id`, `created_at`); actions are `TICKET_SUBMITTED`, `AI_ASSESSED`, `AI_FALLBACK`, `APPROVED`, `REJECTED` |
 | `notifications` / `Notification` | `id`, `recipient_id`, `ticket_id`, `message`, `read`, `created_at` | Per-user notifications; index on (`recipient_id`, `created_at`); recipient is the viewing/owning user |
 
-The schema is generated/updated by JPA (`jakarta.persistence.schema-generation.database.action=update`), which is sufficient for the MVP. H2 is used locally and in automated tests; PostgreSQL 16 is the intended final Compose database but has not yet been validated in this draft. A data-source change is a WildFly configuration change rather than an application-code change; both use the same JNDI name, `java:jboss/datasources/SmartTicketDS`.
+The schema is generated/updated by JPA (`jakarta.persistence.schema-generation.database.action=update`), which is sufficient for the MVP. H2 is used locally and in automated tests; PostgreSQL 16 was exercised in the verified Compose environment. A data-source change is a WildFly configuration change rather than an application-code change; both use the same JNDI name, `java:jboss/datasources/SmartTicketDS`.
 
 The database deliberately stores the original ticket title and description unchanged. Redaction is applied only to copies sent to the external model; this is required so the employee's request and the audit trail remain accurate in local storage.
 
@@ -403,13 +426,13 @@ The API uses JSON, standard HTTP status codes (`200`, `201`, `204`, `400`, `401`
 - Audit and notifications are eventually consistent: they are written after the business transaction by asynchronous observers. Manual and automated checks found they were usually visible by the next request, but no ordering or completion guarantee is exposed to the client.
 - Asynchronous observer failures are logged and do not roll back the committed ticket or approval. There is no outbox, retry queue or dead-letter handling in this MVP; a process crash between commit and observer completion could lose an audit/notification side effect. This is a known limitation to be presented honestly.
 - No CSRF token is implemented in the MVP; the application relies on same-origin session cookies. Production hardening would add CSRF protection, Secure cookies behind HTTPS, and rate limiting.
-- Schema management uses JPA update rather than migrations. The deployment work package must confirm schema creation on a fresh PostgreSQL instance before this is claimed for the final environment.
+- Schema management uses JPA update rather than migrations. Schema creation was exercised on a fresh PostgreSQL 16 database in the verified Compose environment (and on the H2 test instance).
 
 ---
 
 ## 5. Selected Engineering Highlights
 
-The course requires at least three engineering highlights from the published list. SmartTicket selected four: SE4AI (LLM integration), API documentation, comprehensive software testing and containerization. The first three are implemented and verified; containerization is still pending and is not counted as verified in this draft.
+The course requires at least three engineering highlights from the published list. SmartTicket selected four: SE4AI (LLM integration), API documentation, comprehensive software testing and containerization. All four are implemented and verified.
 
 ### 5.1 SE4AI — LLM integration with redaction, validation and fallback
 
@@ -450,11 +473,12 @@ The team chose a contract-first, repo-maintained YAML file rather than relying o
 
 ### 5.3 Comprehensive software testing
 
-The default `mvn clean verify` build runs 75 automated tests with JUnit 5 and Mockito; it passed on JDK 17 after the merged backend, frontend, AI and asynchronous work. The test classes cover:
+The default `mvn clean verify` build runs 77 automated tests with JUnit 5 and Mockito; it passed on JDK 17 after the merged backend, frontend, AI, asynchronous and testing work (22 December 2026). The test classes cover:
 
 | Test class | Tests (approx.) | Focus |
 | --- | ---: | --- |
 | `AiAssessmentServiceTest` | 54 | Provider request/response, redaction, rule fallback, invalid output, timeouts, interrupts |
+| `AuditServiceTest` | 2 | Owner/not-found audit access and query behaviour |
 | `AuthServiceTest` | 3 | Login validation and authentication rules |
 | `PasswordHasherTest` | 3 | PBKDF2 hash/verify behaviour |
 | `TicketPolicyTest` | 3 | Role and state-transition policy |
@@ -462,20 +486,22 @@ The default `mvn clean verify` build runs 75 automated tests with JUnit 5 and Mo
 | `NotificationServiceTest` | 1 | Administrator fan-out and message minimisation |
 | `HealthResourceTest` | 1 | Health endpoint contract |
 
-In addition to the default suite, the repository contains two opt-in tests that require explicit setup:
+In addition to the default suite, `mvn -Papi-it verify` runs six REST Assured API tests against a separately deployed WildFly instance. The Project's test record (`docs/testing.md`, 21 December 2026) reports all six passing against both the MOCK and missing-key FALLBACK deployments, with 77 unit tests also passing in each run:
 
-- `AuditNotificationIT` — deployed WildFly + H2 end-to-end flow for both `APPROVE` and `REJECT`: submission, audit timeline, notifications, authorization checks, duplicate approval (`409`) and idempotent mark-read (`204`). It polls for asynchronous rows for at most five seconds.
-- `LiveAiIT` — a single fictional ticket sent to a configured real provider; it asserts `LLM` and fails on mock/fallback. It is enabled only with `-Dsmartticket.live=true` and a local `.env`.
+- `TicketApiIT` — health/session, ticket validation, role restrictions, ownership checks and approve/reject flows through REST Assured with independent role sessions.
+- `AuditNotificationIT` — submission and both decision outcomes, audit timeline contents and privacy, authorization checks, duplicate approval (`409`), notification ownership and idempotent mark-read (`204`).
 
-Manual/automated browser checks during reviews also verified authentication, page rendering, the notification badge hiding/showing/clearing, and error states. Screenshots from the polished UI are included in Section 3.
+`LiveAiIT` remains a separate opt-in check for the real provider (`-Dsmartticket.live=true` with a local `.env`); it asserts `LLM` and is not part of regular builds. Browser checks during reviews verified authentication, page rendering, the unread-badge states and error states; the polished UI screenshots are in Section 3.
 
-**Current test caveats (to resolve in #5 before submission).** The deployed-instance integration test is not part of default `mvn verify`; it needs a running disposable WildFly/H2 instance. On the available JDK 17.0.20.1 environment, its default `HttpClient` (HTTP/2 negotiation) timed out after the first 401 on the new endpoints; explicitly setting `HttpClient.Version.HTTP_1_1` in the test client made it pass in about 0.65 seconds (two scenarios, `ticket=2`/`ticket=3`). This is a test-client compatibility issue, not an API failure; it should be fixed and documented before the final test run. CI is not configured yet and remains an optional/highlight-dependent follow-up.
+The test guide records the remaining coverage limits: two administrators racing on the same ticket and natural session expiry are not covered; the async checks assert normal eventual results rather than failure recovery. CI/CD was not implemented and remains an optional follow-up.
 
-### 5.4 Containerization and PostgreSQL — pending
+### 5.4 Containerization and PostgreSQL — implemented and verified
 
-The containerization work package (#7) is still in progress. It will provide a Dockerfile (WAR deployment to WildFly), a `compose.yaml` with application and PostgreSQL 16 services, a named database volume, health checks, an updated `.env.example` and README deployment instructions. Acceptance requires `docker compose up --build` from a clean environment, a verified employee → administrator flow, and persistence across a restart. **No Docker/Compose result is claimed in this draft**; this subsection must be completed with actual commands, logs/screenshots and the final commit ID after the deployment work is verified.
+The containerization work package (#7) is implemented and verified. The multi-stage Dockerfile builds the WAR in a Maven/JDK 17 stage and copies it into a WildFly 31 image; it also installs PostgreSQL JDBC driver 42.7.4 as a WildFly module. `compose.yaml` defines the application and PostgreSQL 16 services with a named volume, health checks, a service-health dependency, and explicit environment wiring. The entrypoint registers the PostgreSQL datasource before deploying the WAR and reuses it on later starts.
 
-CI/CD is an optional sprint item and is not claimed as a selected highlight.
+Local verification on 22 December 2026 used Docker Engine 29.10.2. The Dockerfile image built successfully, both Compose services became healthy, and the PostgreSQL-backed employee/administrator flow passed: a submitted ticket was stored with its AI assessment; approvals, authorization checks, the three-record audit timeline, notification creation and mark-read were verified. PostgreSQL contained 1 ticket, 1 approval record, 3 audit rows and 2 notifications after the flow. A `docker compose down` / `up` cycle without removing the volume retained the approved ticket, audit rows and read notification; a subsequent app restart logged `SmartTicketDS already configured; reusing it.` and retained the data. The test project containers, network and volume were removed after verification.
+
+One environment note: in the verification network, a direct Docker Hub pull timed out, so the `postgres:16` and `maven:3.9-eclipse-temurin-17` images were obtained through a registry mirror and locally tagged; the WildFly base image was pulled directly from Quay. A different network may need a Docker registry mirror or HTTP(S) proxy. CI/CD is an optional sprint item and was not implemented. The detailed verification record is `docs/container-verification.md`.
 
 ---
 
@@ -521,11 +547,11 @@ The team's working rules included: human decision ownership; do not send real pe
 
 - DeepSeek Harness was asked to generate the Maven skeleton and, later, to implement session authentication, ticket/approval entities and services, validation/error handling, the AI SPI contract, event snapshots and regression tests. After the PR #9 review, it was instructed to add a role check before the AI call, require complete LLM/MOCK results, remove raw exception details from logs (`AI assessment failed...` only), and source event comment/timestamp from the persisted approval.
 - OpenAI Codex (Lei Kai) was asked to implement the OpenAI-compatible provider, mock and deterministic fallback, structured-output validation, timeouts, redaction and an HTTP-stub test harness; later to implement async audit/notifications with ownership and idempotent read handling.
-- DeepSeek Harness (Sun Mingkun) was asked during the delivery stage to review interface copy, remove irrelevant text, diagnose the unread badge and fix the CSS/state behaviour; the change is in PR #13.
+- DeepSeek Harness (Sun Mingkun) was asked during the delivery stage to review interface copy, remove irrelevant text, diagnose the unread badge and fix the CSS/state behaviour; the change was merged as `e1db11a` (PR #13).
 
-**Team output and decisions.** Implemented modules and tests were merged as `956b241` (auth/ticket/approval), `cc98f4a` (SPA), `4ae8100` (AI) and `cb65ce4` (async audit/notifications). The team rejected the initial frontend automatic mock fallback for audit/notifications once the real endpoints existed: errors now remain visible and retryable instead of being hidden by demo data. The team kept the explicit backend AI `MOCK` mode and the fallback chain. It accepted the AI provider's deterministic fallback after checking that invalid configuration never prevents startup. A privacy review added redaction before real external calls. Frontend polish (PR #13, commit `1eb6b7e`) removed unnecessary course/internal-implementation wording and fixed a badge whose `hidden` attribute was overridden by the `.badge` display rule.
+**Team output and decisions.** Implemented modules and tests were merged as `956b241` (auth/ticket/approval), `cc98f4a` (SPA), `4ae8100` (AI) and `cb65ce4` (async audit/notifications), followed by `e1db11a` (frontend polish), `93717fd` (REST Assured API tests) and `954fff8` (containerization). The team rejected the initial frontend automatic mock fallback for audit/notifications once the real endpoints existed: errors now remain visible and retryable instead of being hidden by demo data. The team kept the explicit backend AI `MOCK` mode and the fallback chain. It accepted the AI provider's deterministic fallback after checking that invalid configuration never prevents startup. A privacy review added redaction before real external calls. Frontend polish (PR #13, commit `e1db11a`) removed unnecessary course/internal-implementation wording and fixed a badge whose `hidden` attribute was overridden by the `.badge` display rule.
 
-**Verification/evidence.** Default build: `mvn clean verify` — 75 tests pass. Manual API/UI checks verified login, ticket submission, approval/rejection, audit/notification creation and access control. AI test class: 54 cases, including malformed model output, HTTP errors, slow responses and redaction. Evidence: `docs/ai-usage-log.md` entries from 2026-12-16 to 2026-12-21; `docs/web-integration.md`, `docs/async-verification.md`, source files and tests; commits listed above.
+**Verification/evidence.** Default build: `mvn clean verify` — 77 tests pass. Manual API/UI checks verified login, ticket submission, approval/rejection, audit/notification creation and access control. AI test class: 54 cases, including malformed model output, HTTP errors, slow responses and redaction. Evidence: `docs/ai-usage-log.md` entries from 2026-12-16 to 2026-12-22; `docs/web-integration.md`, `docs/async-verification.md`, `docs/testing.md`, source files and tests; commits listed above.
 
 ### 6.5 Testing and review
 
@@ -533,11 +559,11 @@ The team's working rules included: human decision ownership; do not send real pe
 
 **AI requests (condensed).** Generate tests for validation, auth, AI output parsing, fallback rules, timeout, redaction, role checks and async observers; produce an HTTP test stub; review and revise implementation in response to PR review comments; run/inspect a fictional live call; investigate UI badge/UX issues.
 
-**Team output and decisions.** The AI test harness (local HTTP `HttpServer`) lets tests run without a key; hostile inputs such as invalid JSON, missing choices, invalid enums, over-long fields, HTTP 429/503, stalled responses and interrupted requests all produce fallback. Review-driven changes were adopted after tests passed: add role check before AI, validate completeness of LLM/MOCK fields, sanitize logs, derive event timestamp/comment from persisted data. Later review changed the fallback keyword logic (fault context, negation) and added redaction before external calls. The audit/notification flow was checked for ownership and idempotency. The frontend mock fallback was rejected and removed after review. The notification badge bug was diagnosed in review and fixed with a global `[hidden]` rule and clearing zero-count text.
+**Team output and decisions.** The AI test harness (local HTTP `HttpServer`) lets tests run without a key; hostile inputs such as invalid JSON, missing choices, invalid enums, over-long fields, HTTP 429/503, stalled responses and interrupted requests all produce fallback. Review-driven changes were adopted after tests passed: add role check before AI, validate completeness of LLM/MOCK fields, sanitize logs, derive event timestamp/comment from persisted data. Later review changed the fallback keyword logic (fault context, negation) and added redaction before external calls. PR #15 (`93717fd`) added REST Assured API tests and a Maven `api-it` profile, with independent sessions and six API tests covering login/logout, validation, roles, ownership, decisions, audit and notifications. The audit/notification flow was checked for ownership and idempotency. The frontend mock fallback was rejected and removed after review. The notification badge bug was diagnosed in review and fixed with a global `[hidden]` rule and clearing zero-count text.
 
-The team also recorded unresolved/conditional items rather than hiding them: the LLM `LiveAiIT` call was made before the final redaction revision and was re-run after it on 2026-12-22 (mode `LLM`, both in the live test and through the WildFly `/api/tickets` path). Post-revision requests were additionally verified with a local stub. The opt-in `AuditNotificationIT` still needs an explicit HTTP/1.1 client on JDK 17.0.20.1 in the current environment, which was diagnosed during review and left as a test follow-up. These items are evidence of checking AI's work, not claims of completion.
+The team also recorded test limits rather than hiding them: `docs/testing.md` notes that two administrators racing on the same ticket and natural session expiry are not covered, and that asynchronous checks verify normal eventual results rather than failure recovery. The LLM `LiveAiIT` call was made before the final redaction revision and was re-run after it on 2026-12-22 (mode `LLM`, both in the live test and through the WildFly `/api/tickets` path). Post-revision requests were additionally verified with a local stub. Docker Compose + PostgreSQL was exercised separately on 2026-12-22 as described in Section 5.4.
 
-**Verification/evidence.** `docs/ai-live-evidence.md` (live call output, no credentials); `docs/async-verification.md` (three AI modes, roles, idempotency, errors, browser checks); test classes in `src/test/java`; AI usage log entries dated 2026-12-19 to 2026-12-21; commits `956b241`, `4ae8100`, `cb65ce4` include their tests; PR #9/#11/#12 reviews and comments in the repository.
+**Verification/evidence.** `docs/testing.md` (77 unit tests, six API tests under `api-it`, coverage limits, reproduction steps); `docs/ai-live-evidence.md` (live call output, no credentials); `docs/async-verification.md` (three AI modes, roles, idempotency, errors, browser checks); test classes in `src/test/java`; AI usage log entries dated 2026-12-19 to 2026-12-22; commits `956b241`, `4ae8100`, `cb65ce4`, `93717fd` include their tests; PR #9/#11/#12/#15 reviews and comments in the repository.
 
 ### 6.6 Delivery
 
@@ -545,9 +571,9 @@ The team also recorded unresolved/conditional items rather than hiding them: the
 
 **AI contribution so far (draft).** DeepSeek Harness is assisting with drafting this English report from the repository's verified code, tests and logs; it generated the report structure, collated evidence and captured UI screenshots. The team will review every statement and fill team particulars, deployment results and final commit IDs manually. This entry is to be completed with the final report/commit and presentation materials before submission.
 
-**Checks.** The draft is compared against the assignment's required report order, against code/tests for every numerical claim, and against the AI usage log for provenance. No API key, real personal data or credential is included. Pending items (#7 containerization, #5 test follow-up, final demo) are explicitly marked rather than described as done.
+**Checks.** The draft is compared against the assignment's required report order, against code/tests for every numerical claim, and against the AI usage log for provenance. No API key, real personal data or credential is included. Automated tests, the live AI re-check and the Docker Compose/PostgreSQL run have been completed; team particulars, final slides, rehearsal and packaging remain for the team.
 
-**Evidence/commit.** This file (`docs/report/SmartTicket_Final_Report.md`), figures in `docs/report/images/`, and the English stage log `docs/ai4se-evidence/stage-exchanges.md` were first committed as the delivery-stage commit `ac6b3d1`; the final packaging commit remains `[TO BE ADDED]`.
+**Evidence/commit.** This file (`docs/report/SmartTicket_Final_Report.md`), figures in `docs/report/images/`, and the English stage log `docs/ai4se-evidence/stage-exchanges.md` were first committed as the delivery-stage commit `0c65b0d` (rebased onto `954fff8`); the final packaging commit remains `[TO BE ADDED]`.
 
 ### 6.7 Evidence index
 
@@ -555,9 +581,9 @@ The team also recorded unresolved/conditional items rather than hiding them: the
 | --- | --- | --- |
 | Requirements and planning | `README.md`, `docs/architecture.md`, `docs/team.md`, `docs/ai-usage-log.md` rows 1–2 | `8f4a4f0` |
 | Design and planning | `src/main/webapp/openapi.yaml`, `src/main/webapp/swagger-ui/`, `docs/architecture.md`, AI log 2026-12-18 | `621d3dc`, merged in `919d00a` |
-| Implementation | Source modules `auth/`, `ticket/`, `ai/`, `audit/`, `notification/`, SPA `app/`, tests; `docs/web-integration.md`; AI log 2026-12-18→21 | `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, `1eb6b7e` (PR #13 branch) |
-| Testing and review | `src/test/java/**`, `docs/ai-live-evidence.md`, `docs/async-verification.md`, `target/surefire-reports` (build output), PR reviews; AI log 2026-12-19→21 | `956b241`, `4ae8100`, `cb65ce4` (tests/revisions included) |
-| Delivery | This report and figures; presentation slides (pending); final packaging evidence (pending) | `ac6b3d1` (draft report/evidence); final packaging commit `[TO BE ADDED]` |
+| Implementation | Source modules `auth/`, `ticket/`, `ai/`, `audit/`, `notification/`, SPA `app/`, Docker/Compose, tests; `docs/web-integration.md`; AI log 2026-12-18→22 | `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, `e1db11a`, `954fff8` |
+| Testing and review | `src/test/java/**`, `docs/testing.md`, `docs/ai-live-evidence.md`, `docs/async-verification.md`, `target/surefire-reports` (build output), PR reviews; AI log 2026-12-19→22 | `956b241`, `4ae8100`, `cb65ce4`, `93717fd` (tests/revisions included) |
+| Delivery | This report and figures; presentation slides (pending); final packaging evidence (pending) | `0c65b0d` (draft report/evidence, rebased); final packaging commit `[TO BE ADDED]` |
 
 The per-commit `git show` evidence files are stored under `docs/ai4se-evidence/git-show/`; the condensed stage exchanges are in `docs/ai4se-evidence/stage-exchanges.md`; and the saved build output is `docs/ai4se-evidence/mvn-verify-output.txt`. An index and caveats are in `docs/ai4se-evidence/README.md`.
 
@@ -568,32 +594,32 @@ The per-commit `git show` evidence files are stored under `docs/ai4se-evidence/g
 ### 7.1 Build and test commands
 
 ```bash
-# Default automated tests + WAR build (75 tests at the time of this draft)
+# Default automated tests + WAR build (77 tests)
 mvn clean verify
 
-# Optional deployed-instance integration test (requires a disposable WildFly/H2)
-mvn -Dtest=AuditNotificationIT -Dsmartticket.asyncIT=true test
+# REST Assured API tests against an already deployed WildFly + H2 instance (default port 8080)
+mvn -Papi-it verify
 
 # Optional external model call (requires local ignored .env and may consume quota)
 mvn -Dtest=LiveAiIT -Dsmartticket.live=true test
 ```
 
-The opt-in integration test uses port 8080 by default (`-Dsmartticket.port=...` can override) and creates fictional tickets. It should only be run against a disposable database. The live test reads `SMARTTICKET_AI_*` keys from a local `.env`; the file is git-ignored and never shipped.
+The `api-it` profile does not start or deploy the server; it expects a disposable WildFly instance with the same WAR and demo accounts (port overridable with `-Dsmartticket.port=...`). It writes three fictional tickets and should not be pointed at a shared database. The original standalone check remains `mvn -Dtest=AuditNotificationIT -Dsmartticket.asyncIT=true test`. The live test reads `SMARTTICKET_AI_*` keys from a local `.env`; the file is git-ignored and never shipped. See `docs/testing.md` for the full commands, assertions and limits.
 
 ### 7.2 Test inventory and evidence
 
-- 75 tests in the default Maven build, split across `AiAssessmentServiceTest`, `AuthServiceTest`, `PasswordHasherTest`, `TicketPolicyTest`, `TicketServiceTest`, `NotificationServiceTest` and `HealthResourceTest`.
-- Saved build output: `docs/ai4se-evidence/mvn-verify-output.txt` (75 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS).
-- 1 deployed-instance integration test (`AuditNotificationIT`) covering both decision outcomes and authorization/idempotency checks; opt-in.
+- 77 tests in the default Maven build, split across `AiAssessmentServiceTest`, `AuditServiceTest`, `AuthServiceTest`, `PasswordHasherTest`, `TicketPolicyTest`, `TicketServiceTest`, `NotificationServiceTest` and `HealthResourceTest`.
+- Saved build output: `docs/ai4se-evidence/mvn-verify-output.txt` (77 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS).
+- 6 REST Assured API tests (`TicketApiIT` and the rewritten `AuditNotificationIT`) under the `api-it` profile against a deployed WildFly instance; the project test record reports all six passing in both MOCK and missing-key FALLBACK setups (`docs/testing.md`).
 - 1 external-provider check (`LiveAiIT`); opt-in, asserts `LLM` mode.
 - Browser checks with Chromium/Playwright during reviews (login, employee workbench, ticket detail, admin queue, audit/notification, unread badge, error handling). The clean screenshots in Section 3 are captured from the polished SPA.
 
-**Known test follow-ups before final submission:** fix the JDK 17 `HttpClient` HTTP/1.1 setting in `AuditNotificationIT`; decide how the integration tests should be run in the final environment; optionally add CI. The container/PostgreSQL smoke test is pending with #7.
+**Coverage limits recorded by the test work package:** two administrators racing on the same ticket and natural session expiry are not covered; asynchronous checks assert normal eventual results rather than failure recovery. CI is not configured.
 
 ### 7.3 Known limitations and planned work
 
-- **Containerization/PostgreSQL**: pending (#7). No claim of a running Compose environment in this draft.
-- **Integration-test harness**: requires a manually started WildFly + H2; the JDK 17 HTTP/2 test-client timeout is under #5. Not part of default `mvn verify`.
+- **Containerization/PostgreSQL**: verified with Docker Compose on 2026-12-22 (Section 5.4). In networks where Docker Hub is unreachable, base images must be pulled through a mirror/proxy and locally tagged.
+- **API test harness**: the REST Assured `api-it` profile requires a separately started WildFly instance; it is not part of default `mvn verify`. The project test record notes that concurrent approval and natural session expiry remain uncovered.
 - **Real LLM after redaction**: verified on 2026-12-22 with `LiveAiIT` (mode `LLM`) and a full WildFly `/api/tickets` call; the optional live test still depends on an external key, network and provider quota.
 - **Async durability**: in-process CDI events; no outbox/retry. Audit/notification records may arrive a moment after the business action; they are not recovered if the process crashes between commit and observer completion.
 - **Notification refresh**: the SPA refreshes notification state at login/notification-centre load; there is no cross-session push/polling in the current MVP.
@@ -608,9 +634,16 @@ smart-ticket/
 ├── README.md
 ├── pom.xml
 ├── .env.example
+├── Dockerfile
+├── compose.yaml
+├── docker/
+│   ├── configure-datasource-h2.cli
+│   ├── configure-datasource-postgres.cli.template
+│   └── entrypoint.sh
 ├── docs/
 │   ├── architecture.md
 │   ├── team.md
+│   ├── testing.md
 │   ├── ai-usage-log.md
 │   ├── ai-live-evidence.md
 │   ├── async-verification.md
@@ -627,7 +660,7 @@ smart-ticket/
 │   ├── WEB-INF/
 │   └── index.html
 └── src/test/java/com/cst3492/ticket/
-    ├── ai/  auth/  audit/  notification/  ticket/  HealthResourceTest.java
+    ├── api/  ai/  auth/  audit/  notification/  ticket/  HealthResourceTest.java
 ```
 
 ### 7.5 Evidence files and commit outputs (delivery checklist)
@@ -635,9 +668,9 @@ smart-ticket/
 For final submission the team must add to the source-code folder:
 
 - the Markdown AI log (`docs/ai-usage-log.md`, plus the stage-by-stage English record/extracts);
-- saved `git show` output for each commit cited in Section 6 (at minimum `8f4a4f0`, `621d3dc`, `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, and the delivery draft `ac6b3d1`);
+- saved `git show` output for each commit cited in Section 6 (at minimum `8f4a4f0`, `621d3dc`, `956b241`, `cc98f4a`, `4ae8100`, `cb65ce4`, `e1db11a`, `93717fd`, `954fff8`, and the delivery draft `0c65b0d`);
 - the final report PDF and slides PDF in a separate documents folder;
-- final deployment evidence once #7 is complete.
+- container/deployment verification evidence (`docs/container-verification.md`, Section 5.4 and the saved Compose run) and the final tagged release.
 
 Remove any personal contact details, API keys or local-only outputs before packaging. The final ZIP must place source code and documents in separate folders and be submitted through Canvas.
 
@@ -651,4 +684,4 @@ Remove any personal contact details, API keys or local-only outputs before packa
 
 ---
 
-*End of draft. Items marked `[TO CONFIRM]`, `[TO BE ADDED]` and **pending** must be completed before submission.*
+*End of draft. Items marked `[TO CONFIRM]` or `[TO BE ADDED]` must be completed before submission.*

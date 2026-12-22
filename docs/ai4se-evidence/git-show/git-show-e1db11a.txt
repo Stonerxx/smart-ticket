@@ -1,0 +1,318 @@
+commit e1db11a2f20f614e952d3535d73f21e7e2514838
+Author: Stonerxx
+Date: 2026-12-22T10:40:17+08:00
+Subject: fix(web): polish interface copy and unread badge (#13)
+
+
+
+diff --git a/docs/ai-usage-log.md b/docs/ai-usage-log.md
+index 727f2ec..0e52b03 100644
+--- a/docs/ai-usage-log.md
++++ b/docs/ai-usage-log.md
+@@ -26,6 +26,7 @@
+ | 2026-12-20 | 代码评审修订 | OpenAI Codex（GPT-6） | 根据评审意见，修正降级关键词误判，补充业务规则测试，并在调用外部模型前对标题和描述脱敏。 | 采用标题优先、故障语境和否定词判断，区分报销申请与报销系统故障；只处理外发副本，保留原文用于本地规则判断。 | 新增 17 项业务规则和 13 项脱敏相关测试，检查 HTTP 替身收到的请求及调用失败后的风险判断；`mvn verify` 通过 73 项测试，未重复调用真实模型。 | 规则仍可能误判或漏识别未标注的个人信息，需结合更多虚构工单复核。 | 雷凯 |
+ | 2026-12-21 | 异步审计与通知 | OpenAI Codex（GPT-6） | 根据 Issue #4 和后端事件契约，生成审计、通知实体、CDI 异步监听器和三个 REST 接口，补充权限及异步失败测试。 | 审计与通知各用独立事务。按 OpenAPI 限定本人通知，管理员可查全部工单审计；记录固定操作说明，避免复制工单和审批意见中的敏感内容。 | JDK 17 下 `mvn verify` 通过 75 项测试；WildFly 31 + H2 分别验证 mock、缺密钥和连接失败，检查提交、通过、驳回、越权、重复审批和通知已读，见[联调记录](async-verification.md)。 | 权限和失败处理已通过人工评审，修订见下行；PostgreSQL 随容器化联调。 | 雷凯 |
+ | 2026-12-21 | 代码评审修订 | OpenAI Codex（GPT-6） | 根据对 Issue #4 的评审，移除审计和通知接口的前端自动 mock 回退，避免隐藏真实请求错误。 | 保留后端 AI 的 MOCK 模式和异步失败仅记日志的处理。列表加载失败时提示重试，已读请求失败时保留未读状态。 | JDK 17 下 `mvn verify` 通过 75 项测试。Chromium 模拟 404、501 和网络中断，验证错误提示、重试与已读操作，见[联调记录](async-verification.md)。 | 本次涉及前端 API 封装和视图，合并前同步前端负责人；PostgreSQL 随容器化验证。 | 雷凯 |
++| 2026-12-21 | 前端文案润色与徽标修复 | DeepSeek Harness（deepseek-flash） | 审查登录页、员工工作台、工单列表与详情、审批队列和通知中心的界面文案，删除重复说明、技术实现措辞和课程标签；定位无未读通知时红点仍显示旧数字的问题。 | 采用：保留 AI 辅助/人工复核提示及操作、状态和错误提示，精简冗余文案。未读徽标改为 `[hidden]` 强制隐藏，并在计数归零时清空文本。 | `mvn clean verify` 通过；WildFly + Chromium（Playwright）验证无未读时徽标 `display:none`，收到通知显示 1，标记已读后隐藏且文本为空，页面无未捕获异常。 | 提交 PR 待评审；未增加跨会话实时推送，红点刷新仍依赖登录、进入通知中心及当前页面内的状态更新。 | 孙铭坤 |
+ 
+ ## 后续必须补齐的记录
+ 
+diff --git a/src/main/webapp/app/api/client.js b/src/main/webapp/app/api/client.js
+index bf94f67..efe187b 100644
+--- a/src/main/webapp/app/api/client.js
++++ b/src/main/webapp/app/api/client.js
+@@ -63,7 +63,7 @@ export async function request(path, options = {}) {
+     throw new ApiError({
+       status: 0,
+       code: 'NETWORK_ERROR',
+-      message: '无法连接后端服务，请确认应用已启动。',
++      message: '无法连接服务，请稍后重试。',
+     });
+   }
+ 
+diff --git a/src/main/webapp/app/components/layout.js b/src/main/webapp/app/components/layout.js
+index 41c2bc6..dd91d14 100644
+--- a/src/main/webapp/app/components/layout.js
++++ b/src/main/webapp/app/components/layout.js
+@@ -21,15 +21,10 @@ export function mountAuthLayout(root) {
+     <div class="auth-layout">
+       <aside class="auth-aside">
+         <div>
+-          <p class="eyebrow">CST3492 · Assignment B</p>
++          <p class="eyebrow">智能工单与审批</p>
+           <h1>SmartTicket</h1>
+-          <p class="auth-lead">AI 辅助的智能工单与审批协同平台：员工提交工单，AI 给出分类与风险提示，管理员人工复核决策。</p>
++          <p class="auth-lead">提交问题，AI 辅助分级，管理员复核决策。</p>
+         </div>
+-        <ul class="auth-points">
+-          <li>同源 SPA，基于 Session Cookie 鉴权</li>
+-          <li>AI 结果仅作辅助，需人工复核</li>
+-          <li>审批动作写入审计时间线与站内通知</li>
+-        </ul>
+       </aside>
+       <section class="auth-panel" id="view-root"></section>
+     </div>`;
+@@ -138,10 +133,7 @@ function updateUnreadBadge(count) {
+   if (!badgeEl) {
+     return;
+   }
+-  if (count > 0) {
+-    badgeEl.hidden = false;
+-    badgeEl.textContent = String(count);
+-  } else {
+-    badgeEl.hidden = true;
+-  }
++  const hasUnread = count > 0;
++  badgeEl.hidden = !hasUnread;
++  badgeEl.textContent = hasUnread ? String(count) : '';
+ }
+diff --git a/src/main/webapp/app/main.js b/src/main/webapp/app/main.js
+index 4d7c376..fb4bc54 100644
+--- a/src/main/webapp/app/main.js
++++ b/src/main/webapp/app/main.js
+@@ -17,7 +17,7 @@ async function bootstrap() {
+   initRouter(root);
+ 
+   if (!online) {
+-    toast('无法连接后端服务，登录与工单功能暂不可用。', 'warn');
++    toast('服务暂不可用，请稍后重试。', 'warn');
+   }
+ 
+   // 任意受保护接口返回 401：清理本地会话并回到登录页。
+diff --git a/src/main/webapp/app/styles/app.css b/src/main/webapp/app/styles/app.css
+index 8099d53..ba2c806 100644
+--- a/src/main/webapp/app/styles/app.css
++++ b/src/main/webapp/app/styles/app.css
+@@ -26,6 +26,10 @@
+   box-sizing: border-box;
+ }
+ 
++[hidden] {
++  display: none !important;
++}
++
+ html,
+ body {
+   margin: 0;
+diff --git a/src/main/webapp/app/views/admin.js b/src/main/webapp/app/views/admin.js
+index e2a3ddb..c69dbfc 100644
+--- a/src/main/webapp/app/views/admin.js
++++ b/src/main/webapp/app/views/admin.js
+@@ -19,7 +19,6 @@ export default {
+       <div class="page-head">
+         <div>
+           <h1>待审批队列</h1>
+-          <p class="muted">仅待审批（PENDING_APPROVAL）状态可处理；审批决定会写入审计时间线并通知提交人。</p>
+         </div>
+       </div>
+       <div id="queue"></div>`;
+@@ -30,11 +29,11 @@ export default {
+     try {
+       const tickets = await api.listTickets('PENDING_APPROVAL');
+       if (!tickets.length) {
+-        showEmpty(container, '暂无待审批工单', '员工提交工单后会自动出现在这里。');
++        showEmpty(container, '暂无待审批工单');
+         return;
+       }
+       container.innerHTML = `
+-        <p class="muted small">共 ${tickets.length} 张待审批工单</p>
++        <p class="muted small">共 ${tickets.length} 张待审批</p>
+         <div class="ticket-list">
+           ${tickets.map((ticket) => ticketCard(ticket)).join('')}
+         </div>`;
+diff --git a/src/main/webapp/app/views/employee.js b/src/main/webapp/app/views/employee.js
+index ef94ee3..2c84692 100644
+--- a/src/main/webapp/app/views/employee.js
++++ b/src/main/webapp/app/views/employee.js
+@@ -24,22 +24,21 @@ export default {
+       <div class="page-head">
+         <div>
+           <h1>员工工作台</h1>
+-          <p class="muted">提交工单后，系统会生成 AI 分类、摘要与风险提示，并进入管理员审批队列。</p>
+         </div>
+       </div>
+ 
+       <section class="card">
+-        <h2>提交新工单</h2>
++        <h2>新建工单</h2>
+         <form id="ticket-form" class="form" novalidate>
+           <label class="field">
+             <span>标题</span>
+-            <input name="title" maxlength="120" required placeholder="一句话说明你的需求，例如：VPN 无法连接">
++            <input name="title" maxlength="120" required placeholder="例如：VPN 无法连接">
+           </label>
+           <p class="field-error" data-error="title" hidden></p>
+ 
+           <label class="field">
+             <span>描述</span>
+-            <textarea name="description" rows="5" maxlength="4000" required placeholder="补充背景、影响范围与期望结果"></textarea>
++            <textarea name="description" rows="5" maxlength="4000" required placeholder="请描述问题、影响和希望的处理结果"></textarea>
+           </label>
+           <p class="field-error" data-error="description" hidden></p>
+ 
+@@ -96,12 +95,7 @@ export default {
+ 
+       try {
+         const ticket = await api.createTicket({ title, description: text });
+-        toast(
+-          ticket.aiMode === 'FALLBACK'
+-            ? '工单已提交；AI 服务不可用，已使用规则降级结果。'
+-            : '工单已提交，AI 评估完成。',
+-          'success',
+-        );
++        toast('工单已提交。', 'success');
+         window.location.hash = `#/tickets/${ticket.id}`;
+       } catch (error) {
+         if (error?.fieldErrors && Object.keys(error.fieldErrors).length > 0) {
+@@ -127,7 +121,7 @@ async function loadRecent(root) {
+   try {
+     const tickets = await api.listTickets();
+     if (!tickets.length) {
+-      showEmpty(container, '还没有工单', '提交第一张工单后，这里会显示它的审批进度。');
++      showEmpty(container, '暂无工单');
+       return;
+     }
+     container.innerHTML = `
+diff --git a/src/main/webapp/app/views/login.js b/src/main/webapp/app/views/login.js
+index 3a23ec5..ad22a2c 100644
+--- a/src/main/webapp/app/views/login.js
++++ b/src/main/webapp/app/views/login.js
+@@ -13,13 +13,12 @@ export default {
+   async render(root) {
+     root.innerHTML = `
+       <div class="auth-card">
+-        <p class="eyebrow">CST3492 · Assignment B</p>
+         <h1>登录 SmartTicket</h1>
+-        <p class="muted">使用演示账号体验员工提交与管理员审批流程。</p>
++        <p class="muted">使用演示账号登录。</p>
+         <form id="login-form" class="form" novalidate>
+           <label class="field">
+             <span>用户名</span>
+-            <input name="username" autocomplete="username" maxlength="64" required placeholder="例如 employee">
++            <input name="username" autocomplete="username" maxlength="64" required placeholder="请输入用户名">
+           </label>
+           <label class="field">
+             <span>密码</span>
+@@ -29,7 +28,7 @@ export default {
+           <button class="btn btn-primary btn-block" type="submit">登录</button>
+         </form>
+         <div class="demo-accounts">
+-          <p class="muted small">演示账号（点击自动填充）</p>
++          <p class="muted small">演示账号 · 点击填充</p>
+           <div class="chip-row">
+             <button class="chip" type="button" data-user="employee" data-pass="employee123">员工 employee</button>
+             <button class="chip" type="button" data-user="admin" data-pass="admin123">管理员 admin</button>
+@@ -87,7 +86,7 @@ export default {
+ /** 将登录失败转换为用户可理解的提示。 */
+ function describeLoginError(error) {
+   if (error?.status === 0) {
+-    return '无法连接后端服务，请确认 WildFly 与应用已启动。';
++    return '无法连接服务，请稍后重试。';
+   }
+   if (error?.code === 'INVALID_CREDENTIALS') {
+     return '用户名或密码错误。';
+diff --git a/src/main/webapp/app/views/notifications.js b/src/main/webapp/app/views/notifications.js
+index b5d7546..5537cc9 100644
+--- a/src/main/webapp/app/views/notifications.js
++++ b/src/main/webapp/app/views/notifications.js
+@@ -22,7 +22,6 @@ export default {
+       <div class="page-head">
+         <div>
+           <h1>通知中心</h1>
+-          <p class="muted">新工单提醒与审批结果会显示在这里。</p>
+         </div>
+       </div>
+       <div id="notice-list"></div>`;
+@@ -42,7 +41,7 @@ async function load(root) {
+     setNotifications(items);
+ 
+     if (!items.length) {
+-      showEmpty(container, '暂无通知', '提交或审批工单后会产生通知。');
++      showEmpty(container, '暂无通知');
+       return;
+     }
+ 
+diff --git a/src/main/webapp/app/views/ticket-detail.js b/src/main/webapp/app/views/ticket-detail.js
+index e02f80b..d044d8b 100644
+--- a/src/main/webapp/app/views/ticket-detail.js
++++ b/src/main/webapp/app/views/ticket-detail.js
+@@ -59,9 +59,10 @@ function renderDetail(ticket, user) {
+     && !ticket.summary
+     && !ticket.suggestion;
+   const backHref = user?.role === 'ADMIN' ? '#/admin' : '#/tickets';
++  const backLabel = user?.role === 'ADMIN' ? '← 待审批队列' : '← 工单列表';
+ 
+   return `
+-    <a class="back-link" href="${backHref}">← 返回列表</a>
++    <a class="back-link" href="${backHref}">${backLabel}</a>
+ 
+     <div class="page-head">
+       <div>
+@@ -90,9 +91,9 @@ function renderDetail(ticket, user) {
+           ${ticket.aiModel ? badge(ticket.aiModel, 'neutral') : ''}
+         </div>
+       </div>
+-      <p class="notice">AI 辅助，需人工复核。最终审批结果以管理员决定为准。</p>
++      <p class="notice">AI 辅助，需人工复核。</p>
+       ${aiFieldsMissing
+-        ? '<p class="notice notice-warn">本次评估未返回结构化字段，通常表示 AI 服务不可用并已降级为规则模式，请人工判断。</p>'
++        ? '<p class="notice notice-warn">AI 评估不完整，请人工判断。</p>'
+         : ''}
+       <div class="ai-grid">
+         ${aiItem('分类', ticket.category ? (CATEGORY_LABEL[ticket.category] || ticket.category) : '—')}
+@@ -147,10 +148,10 @@ function renderDecisionPanel(ticket, user) {
+   return `
+     <section class="card" data-decision-panel>
+       <h2>人工审批</h2>
+-      <p class="muted small">审批意见可选，驳回时建议填写原因（最多 1000 字）。决定提交后不可修改。</p>
++      <p class="muted small">提交后不可修改，驳回时建议填写原因。</p>
+       <label class="field">
+         <span>审批意见</span>
+-        <textarea id="decision-comment" rows="3" maxlength="1000" placeholder="例如：已与 IT 服务台核实，权限已开通。"></textarea>
++        <textarea id="decision-comment" rows="3" maxlength="1000" placeholder="填写审批意见（可选）"></textarea>
+       </label>
+       <div class="form-actions" style="margin-top: 12px;">
+         <button class="btn btn-success" type="button" data-decision="APPROVE">通过</button>
+@@ -177,7 +178,7 @@ function bindDecision(root, ticket) {
+         toast('审批意见不能超过 1000 字。', 'warn');
+         return;
+       }
+-      if (decision === 'REJECT' && !window.confirm('确认驳回该工单？驳回后不可重提。')) {
++      if (decision === 'REJECT' && !window.confirm('确认驳回该工单？')) {
+         return;
+       }
+ 
+@@ -208,7 +209,7 @@ function describeDecisionError(error) {
+     return '只有管理员可以审批工单。';
+   }
+   if (error?.status === 409) {
+-    return '工单状态已变化（可能已被其他管理员处理），已刷新最新状态。';
++    return '工单已被处理，已刷新最新状态。';
+   }
+   return error?.message || '审批失败，请稍后重试。';
+ }
+diff --git a/src/main/webapp/app/views/tickets.js b/src/main/webapp/app/views/tickets.js
+index c29479c..aef6869 100644
+--- a/src/main/webapp/app/views/tickets.js
++++ b/src/main/webapp/app/views/tickets.js
+@@ -24,7 +24,6 @@ export default {
+       <div class="page-head">
+         <div>
+           <h1>${isAdmin ? '全部工单' : '我的工单'}</h1>
+-          <p class="muted">${isAdmin ? '管理员可查看所有员工提交的工单。' : '这里只显示由你提交的工单。'}</p>
+         </div>
+       </div>
+       <div class="filter-row" id="status-filter">
+@@ -57,11 +56,7 @@ async function load(container, status, isAdmin) {
+   try {
+     const tickets = await api.listTickets(status);
+     if (!tickets.length) {
+-      showEmpty(
+-        container,
+-        '没有符合条件的工单',
+-        status ? '换一个状态筛选试试。' : '提交工单后会显示在这里。',
+-      );
++      showEmpty(container, '暂无工单');
+       return;
+     }
+     container.innerHTML = `

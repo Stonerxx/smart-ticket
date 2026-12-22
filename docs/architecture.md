@@ -1,7 +1,7 @@
-# 架构基线（v1.0）
+# 架构基线（v1.1）
 
-> 状态：v1.0 开发基线；认证与工单主链路已实现（2026-12-18）
-> 更新日期：2026-12-18
+> 状态：v1.1 实现基线；核心功能、AI、异步审计/通知、SPA、测试与容器化均已实现（2026-12-22）
+> 更新日期：2026-12-22
 > 主责：孙铭坤
 
 本文档记录 SmartTicket 的技术基线、模块边界和接口约定。若实现阶段需要偏离，先更新本文档并通知全员，再合并代码。
@@ -54,12 +54,12 @@ WildFly 31 / Jakarta EE 10 / smart-ticket.war
 | `com.cst3492.ticket.ai` | `AiAssessmentService` 契约；Provider/mock/真实调用/解析/降级实现 | 雷凯 | 已实现，真实服务验证见 AI 使用记录 |
 | `com.cst3492.ticket.audit` | AuditLog、异步审计监听器、审计查询 | 雷凯 | 已实现 |
 | `com.cst3492.ticket.notification` | Notification、异步通知监听器、通知查询 | 雷凯 | 已实现 |
-| `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 占位页已创建 |
+| `src/main/webapp/**` | SPA 页面、样式和脚本 | 庞乐鸣 | 已实现（原生 ES Modules SPA） |
 | `src/main/webapp/{openapi.yaml,swagger-ui/**}` | v1 API 契约与 Swagger UI 静态资源 | 孙铭坤 | 已创建 |
 | `src/main/webapp/WEB-INF/jboss-web.xml` | 根上下文部署描述符（`/`） | 庞乐鸣 | 已创建（Day 1） |
 | `src/main/webapp/WEB-INF/web.xml` | Session Cookie、超时和跟踪模式配置 | 孙铭坤 | 已创建 |
-| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 认证/工单单测已扩充，API 集成测试待补充 |
-| `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 待实现 |
+| `src/test/java/**` | 单元测试与 API 集成测试 | 全员，雷凯统筹 | 单元测试和跨模块 API 测试已在本地 H2 环境验证 |
+| `Dockerfile`、`compose.yaml`、部署脚本 | 容器化和本地演示环境 | 庞乐鸣 | 已实现并在 Docker Compose + PostgreSQL 16 中验证 |
 | `src/main/resources/META-INF/persistence.xml` | JPA 持久化单元与数据源配置 | 孙铭坤 | 已创建 |
 
 不新增独立 Maven 子模块；通过包边界和小范围评审控制耦合。HTTP 资源只做参数绑定、权限入口和响应映射，业务规则放在 CDI 服务中，JPA 查询放在 Repository 中。
@@ -257,15 +257,15 @@ SMARTTICKET_AI_TIMEOUT_SECONDS
 
 测试归属：每个模块主责人补本模块测试；雷凯搭建测试基础设施、定义 API 测试用例并评审质量。测试不能只覆盖正常路径，至少覆盖：未登录、员工访问他人资源、重复审批、驳回/通过后的状态、AI 超时/非法 JSON/缺字段、空标题/超长输入。`mvn test` 应可运行单元测试；集成测试的运行方式在 D1 确定并写入 README，不能依赖未提交的本地配置。
 
-当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试由测试工作包继续补充。
+当前认证和工单模块已有单元测试（密码哈希、登录校验、角色/状态策略、AI 降级和事件发布），并通过本地 API 冒烟验证（登录、提交、审批、越权、重复审批、校验和非法 JSON）；跨模块 API 集成测试使用 `mvn -Papi-it verify` 对已部署实例执行，见[测试说明](testing.md)。
 
 ## 11. 风险与待验证事项
 
 | 风险/待验证项 | 影响 | 应对 | 负责人与时间 |
 | --- | --- | --- | --- |
-| WildFly 31 的 H2/PostgreSQL 数据源、JDBC 驱动和部署配置 | 阻塞服务启动和持久化 | Day 1 已验证 WildFly 31.0.1.Final + Java 17 部署、根上下文、健康检查、Swagger UI 和 H2 `SmartTicketDS` 连接；PostgreSQL/Docker 环境由庞乐鸣继续验证 | 孙铭坤、庞乐鸣，D1 |
-| 真实 LLM 的 Provider、密钥、网络可用性 | 无法演示真实 LLM 路径 | D1 确认可用 Provider/密钥；保留 mock 和 FALLBACK 作为离线路径，并单独证明真实调用 | 雷凯，D1 |
-| 团队机器缺少 Docker/Compose 环境 | 无法验证容器化亮点 | D1 确认至少一台可运行环境；必要时使用队友机器或云端 CI 运行验证 | 庞乐鸣，D1 |
+| WildFly 31 的 H2/PostgreSQL 数据源、JDBC 驱动和部署配置 | 阻塞服务启动和持久化 | 已验证 WildFly 31.0.1.Final + Java 17 部署、根上下文、健康检查、Swagger UI 和 H2 `SmartTicketDS`；Docker Compose + PostgreSQL 16 已验证，见 `docs/container-verification.md` | 孙铭坤、庞乐鸣 |
+| 真实 LLM 的 Provider、密钥、网络可用性 | 无法演示真实 LLM 路径 | 已确认可用 Provider/密钥；保留 mock 和 FALLBACK 作为离线路径；脱敏修订后的真实调用复测见 `docs/ai-live-evidence.md` | 雷凯 |
+| 团队机器缺少 Docker/Compose 环境 | 无法验证容器化亮点 | 已在本机 Docker Engine 29.10.2 验证 Compose + PostgreSQL 16；Docker Hub 不可达时可配置代理或镜像源 | 庞乐鸣 |
 | OpenAPI 文档与代码漂移 | 文档不可信，影响 API 文档亮点 | 同一 PR 更新文档；评审清单包含接口检查；不依赖默认未启用的服务端 OpenAPI 子系统 | 孙铭坤，全程 |
 | 范围膨胀（多级审批、复杂前端、额外中间件） | 挤压核心流程和测试时间 | 以 README 的 MVP 为准；D5 功能冻结，新需求进入“以后再做” | 孙铭坤，全程 |
 | AI 生成的代码/测试理解不足 | 无法解释或隐藏错误 | 提交者逐段理解、补测试；AI 使用记录写明验证方式；PR 评审抽查 | 全员，全程 |

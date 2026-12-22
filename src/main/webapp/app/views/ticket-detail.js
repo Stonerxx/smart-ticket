@@ -59,9 +59,10 @@ function renderDetail(ticket, user) {
     && !ticket.summary
     && !ticket.suggestion;
   const backHref = user?.role === 'ADMIN' ? '#/admin' : '#/tickets';
+  const backLabel = user?.role === 'ADMIN' ? '← 待审批队列' : '← 工单列表';
 
   return `
-    <a class="back-link" href="${backHref}">← 返回列表</a>
+    <a class="back-link" href="${backHref}">${backLabel}</a>
 
     <div class="page-head">
       <div>
@@ -90,9 +91,9 @@ function renderDetail(ticket, user) {
           ${ticket.aiModel ? badge(ticket.aiModel, 'neutral') : ''}
         </div>
       </div>
-      <p class="notice">AI 辅助，需人工复核。最终审批结果以管理员决定为准。</p>
+      <p class="notice">AI 辅助，需人工复核。</p>
       ${aiFieldsMissing
-        ? '<p class="notice notice-warn">本次评估未返回结构化字段，通常表示 AI 服务不可用并已降级为规则模式，请人工判断。</p>'
+        ? '<p class="notice notice-warn">AI 评估不完整，请人工判断。</p>'
         : ''}
       <div class="ai-grid">
         ${aiItem('分类', ticket.category ? (CATEGORY_LABEL[ticket.category] || ticket.category) : '—')}
@@ -147,10 +148,10 @@ function renderDecisionPanel(ticket, user) {
   return `
     <section class="card" data-decision-panel>
       <h2>人工审批</h2>
-      <p class="muted small">审批意见可选，驳回时建议填写原因（最多 1000 字）。决定提交后不可修改。</p>
+      <p class="muted small">提交后不可修改，驳回时建议填写原因。</p>
       <label class="field">
         <span>审批意见</span>
-        <textarea id="decision-comment" rows="3" maxlength="1000" placeholder="例如：已与 IT 服务台核实，权限已开通。"></textarea>
+        <textarea id="decision-comment" rows="3" maxlength="1000" placeholder="填写审批意见（可选）"></textarea>
       </label>
       <div class="form-actions" style="margin-top: 12px;">
         <button class="btn btn-success" type="button" data-decision="APPROVE">通过</button>
@@ -177,7 +178,7 @@ function bindDecision(root, ticket) {
         toast('审批意见不能超过 1000 字。', 'warn');
         return;
       }
-      if (decision === 'REJECT' && !window.confirm('确认驳回该工单？驳回后不可重提。')) {
+      if (decision === 'REJECT' && !window.confirm('确认驳回该工单？')) {
         return;
       }
 
@@ -208,7 +209,7 @@ function describeDecisionError(error) {
     return '只有管理员可以审批工单。';
   }
   if (error?.status === 409) {
-    return '工单状态已变化（可能已被其他管理员处理），已刷新最新状态。';
+    return '工单已被处理，已刷新最新状态。';
   }
   return error?.message || '审批失败，请稍后重试。';
 }

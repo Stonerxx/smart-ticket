@@ -21,15 +21,10 @@ export function mountAuthLayout(root) {
     <div class="auth-layout">
       <aside class="auth-aside">
         <div>
-          <p class="eyebrow">CST3492 · Assignment B</p>
+          <p class="eyebrow">智能工单与审批</p>
           <h1>SmartTicket</h1>
-          <p class="auth-lead">AI 辅助的智能工单与审批协同平台：员工提交工单，AI 给出分类与风险提示，管理员人工复核决策。</p>
+          <p class="auth-lead">提交问题，AI 辅助分级，管理员复核决策。</p>
         </div>
-        <ul class="auth-points">
-          <li>同源 SPA，基于 Session Cookie 鉴权</li>
-          <li>AI 结果仅作辅助，需人工复核</li>
-          <li>审批动作写入审计时间线与站内通知</li>
-        </ul>
       </aside>
       <section class="auth-panel" id="view-root"></section>
     </div>`;
@@ -138,10 +133,7 @@ function updateUnreadBadge(count) {
   if (!badgeEl) {
     return;
   }
-  if (count > 0) {
-    badgeEl.hidden = false;
-    badgeEl.textContent = String(count);
-  } else {
-    badgeEl.hidden = true;
-  }
+  const hasUnread = count > 0;
+  badgeEl.hidden = !hasUnread;
+  badgeEl.textContent = hasUnread ? String(count) : '';
 }
