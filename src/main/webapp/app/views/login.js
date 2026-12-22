@@ -13,13 +13,12 @@ export default {
   async render(root) {
     root.innerHTML = `
       <div class="auth-card">
-        <p class="eyebrow">CST3492 · Assignment B</p>
         <h1>登录 SmartTicket</h1>
-        <p class="muted">使用演示账号体验员工提交与管理员审批流程。</p>
+        <p class="muted">使用演示账号登录。</p>
         <form id="login-form" class="form" novalidate>
           <label class="field">
             <span>用户名</span>
-            <input name="username" autocomplete="username" maxlength="64" required placeholder="例如 employee">
+            <input name="username" autocomplete="username" maxlength="64" required placeholder="请输入用户名">
           </label>
           <label class="field">
             <span>密码</span>
@@ -29,7 +28,7 @@ export default {
           <button class="btn btn-primary btn-block" type="submit">登录</button>
         </form>
         <div class="demo-accounts">
-          <p class="muted small">演示账号（点击自动填充）</p>
+          <p class="muted small">演示账号 · 点击填充</p>
           <div class="chip-row">
             <button class="chip" type="button" data-user="employee" data-pass="employee123">员工 employee</button>
             <button class="chip" type="button" data-user="admin" data-pass="admin123">管理员 admin</button>
@@ -87,7 +86,7 @@ export default {
 /** 将登录失败转换为用户可理解的提示。 */
 function describeLoginError(error) {
   if (error?.status === 0) {
-    return '无法连接后端服务，请确认 WildFly 与应用已启动。';
+    return '无法连接服务，请稍后重试。';
   }
   if (error?.code === 'INVALID_CREDENTIALS') {
     return '用户名或密码错误。';

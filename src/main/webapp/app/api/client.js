@@ -63,7 +63,7 @@ export async function request(path, options = {}) {
     throw new ApiError({
       status: 0,
       code: 'NETWORK_ERROR',
-      message: '无法连接后端服务，请确认应用已启动。',
+      message: '无法连接服务，请稍后重试。',
     });
   }
 

@@ -19,7 +19,6 @@ export default {
       <div class="page-head">
         <div>
           <h1>待审批队列</h1>
-          <p class="muted">仅待审批（PENDING_APPROVAL）状态可处理；审批决定会写入审计时间线并通知提交人。</p>
         </div>
       </div>
       <div id="queue"></div>`;
@@ -30,11 +29,11 @@ export default {
     try {
       const tickets = await api.listTickets('PENDING_APPROVAL');
       if (!tickets.length) {
-        showEmpty(container, '暂无待审批工单', '员工提交工单后会自动出现在这里。');
+        showEmpty(container, '暂无待审批工单');
         return;
       }
       container.innerHTML = `
-        <p class="muted small">共 ${tickets.length} 张待审批工单</p>
+        <p class="muted small">共 ${tickets.length} 张待审批</p>
         <div class="ticket-list">
           ${tickets.map((ticket) => ticketCard(ticket)).join('')}
         </div>`;

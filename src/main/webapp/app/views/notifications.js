@@ -22,7 +22,6 @@ export default {
       <div class="page-head">
         <div>
           <h1>通知中心</h1>
-          <p class="muted">新工单提醒与审批结果会显示在这里。</p>
         </div>
       </div>
       <div id="notice-list"></div>`;
@@ -42,7 +41,7 @@ async function load(root) {
     setNotifications(items);
 
     if (!items.length) {
-      showEmpty(container, '暂无通知', '提交或审批工单后会产生通知。');
+      showEmpty(container, '暂无通知');
       return;
     }
 

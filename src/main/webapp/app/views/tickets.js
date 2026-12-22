@@ -24,7 +24,6 @@ export default {
       <div class="page-head">
         <div>
           <h1>${isAdmin ? '全部工单' : '我的工单'}</h1>
-          <p class="muted">${isAdmin ? '管理员可查看所有员工提交的工单。' : '这里只显示由你提交的工单。'}</p>
         </div>
       </div>
       <div class="filter-row" id="status-filter">
@@ -57,11 +56,7 @@ async function load(container, status, isAdmin) {
   try {
     const tickets = await api.listTickets(status);
     if (!tickets.length) {
-      showEmpty(
-        container,
-        '没有符合条件的工单',
-        status ? '换一个状态筛选试试。' : '提交工单后会显示在这里。',
-      );
+      showEmpty(container, '暂无工单');
       return;
     }
     container.innerHTML = `
