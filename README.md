@@ -121,11 +121,17 @@ AI 调用超时、未配置密钥或返回内容非法时，系统使用可预�
 ├── .env.example
 ├── .gitattributes
 ├── .gitignore
+├── Dockerfile
+├── compose.yaml
+├── docker/
+│   ├── configure-datasource-h2.cli
+│   ├── configure-datasource-postgres.cli.template
+│   └── entrypoint.sh
 ├── pom.xml
 └── README.md
 ```
 
-当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；跨模块 API 测试已在 H2 验证，Docker/PostgreSQL 待联调。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
+当前已实现：健康检查、v1 API 契约与 Swagger UI、Session 认证、工单提交/查询/审批主链路、同源轻量 SPA（登录、员工提交、工单列表与详情、管理员审批、审计与通知展示），以及对应的单元测试。异步审计与通知接口已完成本地 H2 联调；跨模块 API 测试已在 H2 验证，Docker/PostgreSQL 链路已在容器环境验证（含重启持久化）。SPA 与接口的对接方式见 [前端接口对接说明](docs/web-integration.md)。目标模块划分见 [架构基线](docs/architecture.md)。
 
 ## 快速开始
 
@@ -139,11 +145,84 @@ mvn clean test
 mvn clean package
 ```
 
-### 本地运行（后端）
+### 部署与运行
 
-应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。后端已在 WildFly 31.0.1.Final + Java 17 + 本地 H2 数据源下验证；运行前需要在 WildFly 配置 JTA 数据源 `java:jboss/datasources/SmartTicketDS`（本地 H2 / 最终 PostgreSQL），然后部署 `target/smart-ticket.war`。数据源脚本、Compose 和完整启动说明由部署负责人补充。
+应用通过 `WEB-INF/jboss-web.xml` 部署在根上下文 `/`：SPA 位于 `http://localhost:8080/`，健康检查为 `GET /api/health`，OpenAPI 文档位于 `/openapi.yaml`，Swagger UI 位于 `/swagger-ui/`。两种运行环境共用同一 WAR 与 JNDI 数据源名 `java:jboss/datasources/SmartTicketDS`，schema 由 JPA 自动建表，切换环境无需改应用代码。
 
-当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知，容器化仍待验证。
+#### 方式一：Docker Compose（推荐，完整演示/验收环境）
+
+前置：Docker Desktop 或 Docker Engine + Compose v2，内存建议 6 GB 以上（WildFly + PostgreSQL）。
+
+```bash
+cp .env.example .env   # 按需修改 POSTGRES_PASSWORD；.env 已被 gitignore，禁止提交
+docker compose up --build
+```
+
+首次构建包含容器内 Maven 打包（几分钟），之后应用约 20 秒内就绪。拓扑：
+
+- `postgres`：PostgreSQL 16，数据存命名卷 `pgdata`（只有 `down -v` 才清空），`pg_isready` 健康检查；
+- `app`：由仓库根 [Dockerfile](Dockerfile) 多阶段构建，启动时 `docker/entrypoint.sh` 先注册 PostgreSQL 数据源、再部署 WAR，保证 JPA 建表时数据库已就绪。
+
+**验收清单**（干净环境下逐条可复现）：
+
+```bash
+curl -s http://localhost:8080/api/health          # {"status":"UP",...}
+```
+
+1. 浏览器打开 `http://localhost:8080/`，用 `employee / employee123` 登录并提交工单；
+2. 退出后用 `admin / admin123` 登录，在待审批队列通过或驳回并填意见；
+3. 回到 `employee` 查看工单状态、审计时间线与通知（自动生成）；
+4. 持久化验证：`docker compose down && docker compose up -d`（不带 `-v`）后重新登录，工单与通知应原样保留。
+
+常用命令：
+
+| 命令 | 用途 |
+| --- | --- |
+| `docker compose up --build -d` | 后台重建并启动 |
+| `docker compose logs -f app` | 跟踪应用启动与 `[entrypoint]` 日志 |
+| `docker compose restart app` | 仅重启应用（数据库保留） |
+| `docker compose down` | 停止并移除容器，保留数据卷 |
+| `docker compose down -v` | 连 PostgreSQL 数据一起清空（慎用） |
+
+#### 方式二：本地 WildFly + H2（开发调试，不依赖 Docker）
+
+前置：JDK 17、Maven 3.9+、[WildFly 31.0.1.Final](https://www.wildfly.org/downloads/)，解压后记为 `$WILDFLY_HOME`。
+
+```bash
+mvn clean package
+
+# 终端 1：启动 WildFly
+$WILDFLY_HOME/bin/standalone.sh
+
+# 终端 2：注册 H2 数据源（首次一次即可，配置持久化）
+$WILDFLY_HOME/bin/jboss-cli.sh --connect --file=docker/configure-datasource-h2.cli
+
+# 部署应用
+cp target/smart-ticket.war $WILDFLY_HOME/standalone/deployments/
+```
+
+访问 `http://localhost:8080/`。H2 数据保存在 `$WILDFLY_HOME/standalone/data`，重启保留；删除该目录即重置演示数据。AI 环境变量需在 WildFly 启动前注入进程环境（见「AI 评估与验证」）。
+
+#### H2 / PostgreSQL 环境切换
+
+| 环境 | 数据源注册方式 | 适用 |
+| --- | --- | --- |
+| 本地 H2 | `docker/configure-datasource-h2.cli`（手动执行一次） | 日常开发调试 |
+| 容器 PostgreSQL | 启动时由 `docker/entrypoint.sh` 自动渲染并执行 `docker/configure-datasource-postgres.cli.template` | 演示 / 验收 |
+
+两个脚本注册的是同一个 JNDI 名，应用侧零改动；PostgreSQL 连接信息来自 `.env`（`POSTGRES_HOST/PORT` 由 Compose 注入容器网络），切换环境只换数据源脚本，不改代码与配置。
+
+#### 环境变量
+
+完整约定见 [.env.example](.env.example)；`.env` 仅存本地，禁止提交。
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `smartticket` / `smartticket` / 需修改 | Compose 数据库与应用数据源共用 |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | `postgres` / `5432` | 由 compose 注入应用容器，本地 H2 环境不需要 |
+| `SMARTTICKET_AI_PROVIDER` | `mock` | 离线可用；其余 AI 变量见「AI 评估与验证」 |
+
+当前已实现 `/api/auth/*` 和 `/api/tickets*` 的认证、提交、列表、详情与审批接口；工单提交及审批后异步生成审计与站内通知。容器化链路（多阶段构建、Compose、PostgreSQL 数据源、重启持久化）已在本机验证通过。
 
 ### 自动化测试（JDK 17）
 
